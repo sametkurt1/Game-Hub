@@ -1,0 +1,88 @@
+{
+  "name": "game-hub",
+  "version": "1.0.1",
+  "description": "Modern, hızlı ve sade Windows Game Hub ve Game Launcher",
+  "main": "dist-electron/main/main.js",
+  "author": "Game Hub",
+  "license": "MIT",
+  "scripts": {
+    "build:electron": "tsc -p tsconfig.electron.json",
+    "build:renderer": "vite build",
+    "build": "npm run build:electron && npm run build:renderer",
+    "dev": "npm run build:electron && concurrently -k \"vite\" \"wait-on tcp:5173 && cross-env NODE_ENV=development VITE_DEV_SERVER_URL=http://localhost:5173 electron .\"",
+    "dist": "npm run build && electron-builder --win nsis",
+    "dist:dir": "npm run build && electron-builder --win dir",
+    "test:fps": "npm run build:electron && node scripts/test-mangohud-fps.js && node scripts/test-presentmon-source.js && node scripts/test-mangohud-parity.js && node scripts/test-fps-engine-integration.js",
+    "test:fps:fast": "npm run build:electron && node scripts/test-mangohud-fps.js && node scripts/test-presentmon-source.js && node scripts/test-mangohud-parity.js"
+  },
+  "build": {
+    "appId": "com.gamehub.app",
+    "productName": "Game Hub",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "assets/**/*",
+      "LICENSES/**/*",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "dist-electron/main/services/fps/fps-metrics.worker.js",
+      "assets/bin/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "assets/bin",
+        "to": "assets/bin"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "assets/icon.ico",
+      "artifactName": "GameHub-Setup.${ext}",
+      "requestedExecutionLevel": "requireAdministrator"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "Game Hub",
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico",
+      "uninstallDisplayName": "Game Hub",
+      "runAfterFinish": true
+    }
+  },
+  "dependencies": {
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.52.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "tailwind-merge": "^3.7.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/node": "^26.6.4",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.2",
+    "autoprefixer": "^10.6.1",
+    "concurrently": "^10.0.5",
+    "cross-env": "^10.1.0",
+    "electron": "^44.5.1",
+    "electron-builder": "^26.15.3",
+    "postcss": "^8.5.29",
+    "tailwindcss": "^4.3.3",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.3",
+    "wait-on": "^9.5.1"
+  }
+}

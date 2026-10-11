@@ -1,0 +1,81 @@
+/**
+ * Formats play duration from seconds to human readable Turkish text.
+ */
+export function formatPlayTime(seconds: number): string {
+  if (!seconds || seconds <= 0) return 'Henüz oynanmadı';
+
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+
+  if (hours > 0 && minutes > 0) {
+    return `${hours} sa ${minutes} dk`;
+  }
+  if (hours > 0) {
+    return `${hours} saat`;
+  }
+  if (minutes > 0) {
+    return `${minutes} dakika`;
+  }
+  return `${seconds} saniye`;
+}
+
+/**
+ * Formats ISO date to readable relative or localized date.
+ */
+export function formatLastPlayed(isoDate: string | null): string {
+  if (!isoDate) return 'Hiç oynanmadı';
+
+  const date = new Date(isoDate);
+  const now = new Date();
+  const diffMs = now.getTime() - date.getTime();
+  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+
+  if (diffDays === 0) {
+    // Check if it's today
+    if (now.getDate() === date.getDate()) {
+      return `Bugün ${date.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}`;
+    }
+    return 'Dün';
+  }
+  if (diffDays === 1) return 'Dün';
+  if (diffDays < 7) return `${diffDays} gün önce`;
+
+  return date.toLocaleDateString('tr-TR', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
+/**
+ * Resolves local cover path into standard protocol or image url
+ */
+export function getCoverImageUrl(coverPath: string | null | undefined): string | null {
+  if (!coverPath) return null;
+  if (coverPath.startsWith('http://') || coverPath.startsWith('https://')) {
+    return coverPath;
+  }
+  // Local file path: use custom gamehub-cover protocol
+  return `gamehub-cover://local/${encodeURIComponent(coverPath)}`;
+}
+
+/**
+ * Generate a consistent deterministic color gradient based on string name
+ */
+export function getGradientForName(name: string): string {
+  const gradients = [
+    'from-purple-900 via-indigo-900 to-slate-950',
+    'from-blue-900 via-cyan-950 to-slate-950',
+    'from-rose-900 via-purple-950 to-slate-950',
+    'from-emerald-900 via-teal-950 to-slate-950',
+    'from-amber-900 via-orange-950 to-slate-950',
+    'from-violet-900 via-fuchsia-950 to-slate-950',
+  ];
+
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) {
+    hash = name.charCodeAt(i) + ((hash << 5) - hash);
+  }
+  const index = Math.abs(hash) % gradients.length;
+  return gradients[index];
+}
