@@ -306,7 +306,7 @@ export class TelemetryService {
               const coreClockMhz = parseInt(parts[5], 10) || 0;
               const memClockMhz = parseInt(parts[6], 10) || 0;
               const driverVersion = parts[7] || '';
-              const name = parts[8] || 'NVIDIA GeForce RTX 5070 Ti';
+              const name = parts[8] || 'NVIDIA GPU';
 
               const gpu: GpuTelemetry = {
                 name,
@@ -461,7 +461,11 @@ export class TelemetryService {
   }
 
   public async openSystemMonitorExternal(): Promise<{ success: boolean; error?: string }> {
-    const sysmonDir = 'C:\\Users\\Samet\\Documents\\Projeler\\System-Monitor';
+    const sysmonDir = process.env.SYSMON_DIR || 'C:\\Users\\Samet\\Documents\\Projeler\\System-Monitor';
+    if (!fs.existsSync(sysmonDir)) {
+      return { success: false, error: 'System-Monitor uygulaması bulunamadı.' };
+    }
+
     return new Promise((resolve) => {
       exec(
         'python -m sysmon',
@@ -469,10 +473,12 @@ export class TelemetryService {
         (error) => {
           if (error) {
             console.warn('System-Monitor start notice:', error.message);
+            resolve({ success: false, error: error.message });
+          } else {
+            resolve({ success: true });
           }
         }
       );
-      resolve({ success: true });
     });
   }
 }

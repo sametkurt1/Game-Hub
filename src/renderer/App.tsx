@@ -12,7 +12,7 @@ import { ToastContainer, ToastMessage } from './components/Toast';
 import { SystemDashboard } from './components/SystemDashboard';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
-export const App: React.FC = () => {
+const App: React.FC = () => {
   const [games, setGames] = useState<Game[]>([]);
   const [settings, setSettings] = useState<AppSettings>({
     launchOnStartup: false,

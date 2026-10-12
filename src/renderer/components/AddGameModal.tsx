@@ -534,5 +534,3 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({ isOpen, onClose, onS
     </div>
   );
 };
-
-export default AddGameModal;

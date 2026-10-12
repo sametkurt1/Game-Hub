@@ -250,6 +250,7 @@ export function registerIpcHandlers(
 
   ipcMain.handle('settings:update', async (_event, updates: Partial<AppSettings>) => {
     const updated = dbService.updateSettings(updates);
+    fpsService.applySettings(updated);
     if (updates.launchOnStartup !== undefined) {
       try {
         app.setLoginItemSettings({
@@ -293,16 +294,6 @@ export function registerIpcHandlers(
 
   ipcMain.handle('fps:toggle-overlay', async (_event, show: boolean, position?: any, mode?: any) => {
     fpsService.toggleOverlayPreview(show, position, mode);
-    return true;
-  });
-
-  ipcMain.handle('fps:set-position', async (_event, position: any) => {
-    fpsService.setPosition(position);
-    return true;
-  });
-
-  ipcMain.handle('fps:set-mode', async (_event, mode: any) => {
-    fpsService.setMode(mode);
     return true;
   });
 

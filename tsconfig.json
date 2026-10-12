@@ -19,5 +19,5 @@
       "@/*": ["src/*"]
     }
   },
-  "include": ["src/renderer/**/*", "src/types/**/*", "vite.config.ts"]
+  "include": ["src/renderer/**/*", "src/types/**/*", "vite.config.mts"]
 }

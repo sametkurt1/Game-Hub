@@ -154,7 +154,7 @@ function stripQuotes(value: string): string {
  * e.g. "cyberpunk2077" vs "cyberpunk2077_dx12.exe"
  * e.g. "game" vs "game.exe"
  */
-export function matchesTarget(appBase: string, target: string): boolean {
+function matchesTarget(appBase: string, target: string): boolean {
   if (!target) return true;
   const appClean = appBase.toLowerCase().trim().replace(/\.exe$/i, '');
   const targetClean = target.toLowerCase().trim().replace(/\.exe$/i, '');

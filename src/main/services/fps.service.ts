@@ -178,7 +178,7 @@ export class FpsService {
       path.resolve(__dirname, '../../assets/bin/PresentMon_x64.exe'),
       path.join(process.resourcesPath || __dirname, 'assets/bin/PresentMon_x64.exe'),
       path.join(app.getAppPath(), 'assets/bin/PresentMon_x64.exe'),
-      'C:\\Users\\Samet\\Documents\\Projeler\\System-Monitor\\sysmon\\sensors\\PresentMon_x64.exe'
+      process.env.PRESENTMON_PATH
     );
 
     // Tear down any previous engine before creating a new one so a relaunch
@@ -271,7 +271,7 @@ export class FpsService {
    * Apply updated settings to a running session (metric visibility, position,
    * mode) without restarting measurement.
    */
-  public applySettings(settings: AppSettings): void {
+  public applySettings(settings: Partial<AppSettings>): void {
     this.currentSettings = { ...this.currentSettings, ...settings };
     if (settings.fpsOverlayPosition) this.currentPosition = settings.fpsOverlayPosition;
     if (settings.fpsOverlayMode) this.currentMode = settings.fpsOverlayMode;

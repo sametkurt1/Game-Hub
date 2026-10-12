@@ -8,6 +8,9 @@ export class ShortcutService {
    * Get the current executable path of Game Hub.
    */
   private getTargetExe(): string {
+    if (app.isPackaged) {
+      return process.execPath;
+    }
     const unpackedExe = path.join(process.cwd(), 'release', 'win-unpacked', 'Game Hub.exe');
     if (fs.existsSync(unpackedExe)) {
       return unpackedExe;

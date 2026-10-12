@@ -18,34 +18,24 @@ interface SystemDashboardProps {
 const defaultMetrics: SystemMetrics = {
   timestamp: Date.now(),
   cpu: {
-    model: 'AMD Ryzen 7 5700X 8-Core Processor',
-    physicalCores: 8,
-    logicalCores: 16,
-    usagePercent: 9,
-    perCorePercent: Array(16).fill(9),
-    baseSpeedMhz: 3600,
-    boostSpeedMhz: 4600,
+    model: 'İşlemci Yükleniyor...',
+    physicalCores: 0,
+    logicalCores: 0,
+    usagePercent: 0,
+    perCorePercent: [],
+    baseSpeedMhz: 0,
+    boostSpeedMhz: 0,
     tempC: null,
-    powerW: 40.8,
+    powerW: null,
   },
-  gpu: {
-    name: 'NVIDIA GeForce RTX 5070 Ti',
-    usagePercent: 3,
-    memoryUsedMb: 1468,
-    memoryTotalMb: 16303,
-    tempC: 30,
-    powerW: 27.5,
-    coreClockMhz: 945,
-    memClockMhz: 405,
-    driverVersion: '617.14',
-  },
+  gpu: null,
   memory: {
-    totalBytes: 16 * 1024 * 1024 * 1024,
-    usedBytes: 6.3 * 1024 * 1024 * 1024,
-    availableBytes: 9.6 * 1024 * 1024 * 1024,
-    usagePercent: 39,
-    standbyBytes: 9.3 * 1024 * 1024 * 1024,
-    committedPercent: 40,
+    totalBytes: 0,
+    usedBytes: 0,
+    availableBytes: 0,
+    usagePercent: 0,
+    standbyBytes: 0,
+    committedPercent: 0,
   },
   disks: [],
   fps: {
@@ -59,19 +49,23 @@ const defaultMetrics: SystemMetrics = {
 
 // Name clean-up helpers matching System-Monitor
 const formatCpuName = (name?: string) => {
-  if (!name) return 'AMD Ryzen 7 5700X';
-  return name
-    .replace(/\s*(?:8|12|16|24|32|64)-Core Processor/gi, '')
-    .replace(/\s*Processor/gi, '')
-    .replace(/\(R\)|\(TM\)/gi, '')
-    .trim();
+  if (!name) return 'İşlemci';
+  return (
+    name
+      .replace(/\s*(?:8|12|16|24|32|64)-Core Processor/gi, '')
+      .replace(/\s*Processor/gi, '')
+      .replace(/\(R\)|\(TM\)/gi, '')
+      .trim() || 'İşlemci'
+  );
 };
 
 const formatGpuName = (name?: string) => {
-  if (!name) return 'NVIDIA GeForce RTX 5070 Ti';
-  return name
-    .replace(/\s*Graphics/gi, '')
-    .trim();
+  if (!name) return 'Ekran Kartı';
+  return (
+    name
+      .replace(/\s*Graphics/gi, '')
+      .trim() || 'Ekran Kartı'
+  );
 };
 
 // Circular Ring Gauge Component matching System-Monitor
@@ -177,9 +171,9 @@ export const SystemDashboard: React.FC<SystemDashboardProps> = ({ onNotify }) =>
   const [overlayPreview, setOverlayPreview] = useState(false);
 
   // Sparkline history buffers
-  const [cpuHistory, setCpuHistory] = useState<number[]>([9, 8, 10, 9, 8, 9, 11, 9]);
-  const [gpuHistory, setGpuHistory] = useState<number[]>([3, 2, 4, 3, 2, 3, 5, 3]);
-  const [memHistory, setMemHistory] = useState<number[]>([39, 39, 39, 40, 39, 39, 39, 39]);
+  const [cpuHistory, setCpuHistory] = useState<number[]>([]);
+  const [gpuHistory, setGpuHistory] = useState<number[]>([]);
+  const [memHistory, setMemHistory] = useState<number[]>([]);
 
   const historyLength = 16;
 
@@ -277,17 +271,17 @@ export const SystemDashboard: React.FC<SystemDashboardProps> = ({ onNotify }) =>
   const disks = metrics?.disks || [];
 
   // Memory calculations
-  const totalRamGb = Math.round((mem.totalBytes / (1024 * 1024 * 1024)));
-  const usedRamGb = (mem.usedBytes / (1024 * 1024 * 1024)).toFixed(1);
-  const availRamGb = (mem.availableBytes / (1024 * 1024 * 1024)).toFixed(1);
-  const standbyGb = mem.standbyBytes ? (mem.standbyBytes / (1024 * 1024 * 1024)).toFixed(1) : '9.3';
-  const committedPct = mem.committedPercent ?? 40;
+  const totalRamGb = mem.totalBytes ? Math.round(mem.totalBytes / (1024 * 1024 * 1024)) : 0;
+  const usedRamGb = mem.usedBytes ? (mem.usedBytes / (1024 * 1024 * 1024)).toFixed(1) : '--';
+  const availRamGb = mem.availableBytes ? (mem.availableBytes / (1024 * 1024 * 1024)).toFixed(1) : '--';
+  const standbyGb = mem.standbyBytes ? (mem.standbyBytes / (1024 * 1024 * 1024)).toFixed(1) : '--';
+  const committedPct = mem.committedPercent ?? '--';
 
   // VRAM calculation
   const vramPct =
     gpu && gpu.memoryTotalMb && gpu.memoryUsedMb
       ? Math.round((gpu.memoryUsedMb / gpu.memoryTotalMb) * 100)
-      : 9;
+      : 0;
 
   return (
     <div className="w-full px-6 py-6 space-y-6 max-w-7xl mx-auto pb-16">
@@ -365,7 +359,7 @@ export const SystemDashboard: React.FC<SystemDashboardProps> = ({ onNotify }) =>
               CPU
             </span>
             <span className="px-2 py-0.5 rounded text-[11px] font-semibold text-slate-400 bg-slate-900 border border-slate-800 font-mono">
-              {cpu.physicalCores || 8}C / {cpu.logicalCores || 16}T
+              {cpu.physicalCores ? `${cpu.physicalCores}C / ${cpu.logicalCores}T` : '--'}
             </span>
           </div>
 
@@ -384,30 +378,30 @@ export const SystemDashboard: React.FC<SystemDashboardProps> = ({ onNotify }) =>
               </div>
 
               <div className="flex justify-between items-center text-slate-400 gap-1.5">
-                <span className="truncate pr-1 text-slate-400">Frequency...</span>
+                <span className="truncate pr-1 text-slate-400">Frequency</span>
                 <span className="font-bold text-white font-mono shrink-0 whitespace-nowrap">
-                  {cpu.baseSpeedMhz ? `${(cpu.baseSpeedMhz / 1000).toFixed(2)} GHz` : '3.60 GHz'}
+                  {cpu.baseSpeedMhz ? `${(cpu.baseSpeedMhz / 1000).toFixed(2)} GHz` : '--'}
                 </span>
               </div>
 
               <div className="flex justify-between items-center text-slate-400 gap-1.5">
                 <span className="truncate pr-1 text-slate-400">Max / Boost</span>
                 <span className="font-bold text-white font-mono shrink-0 whitespace-nowrap">
-                  {cpu.boostSpeedMhz ? `${(cpu.boostSpeedMhz / 1000).toFixed(2)} GHz` : '4.60 GHz'}
+                  {cpu.boostSpeedMhz ? `${(cpu.boostSpeedMhz / 1000).toFixed(2)} GHz` : '--'}
                 </span>
               </div>
 
               <div className="flex justify-between items-center text-slate-400 gap-1.5">
                 <span className="truncate text-slate-400">Temperature</span>
                 <span className="font-bold font-mono shrink-0 whitespace-nowrap text-white">
-                  {cpu.tempC !== null && cpu.tempC !== undefined ? `${cpu.tempC} °C` : 'N/A'}
+                  {cpu.tempC !== null && cpu.tempC !== undefined ? `${cpu.tempC} °C` : '--'}
                 </span>
               </div>
 
               <div className="flex justify-between items-center text-slate-400 gap-1.5">
                 <span className="truncate text-slate-400">Power</span>
                 <span className="font-bold text-white font-mono shrink-0 whitespace-nowrap">
-                  {cpu.powerW ? `${cpu.powerW} W` : '40.8 W'}
+                  {cpu.powerW ? `${cpu.powerW} W` : '--'}
                 </span>
               </div>
             </div>
@@ -425,7 +419,7 @@ export const SystemDashboard: React.FC<SystemDashboardProps> = ({ onNotify }) =>
               GPU
             </span>
             <span className="px-2 py-0.5 rounded text-[11px] font-semibold text-slate-400 bg-slate-900 border border-slate-800 font-mono">
-              driver {gpu?.driverVersion || '617.14'}
+              {gpu?.driverVersion ? `driver ${gpu.driverVersion}` : '--'}
             </span>
           </div>
 
@@ -438,36 +432,36 @@ export const SystemDashboard: React.FC<SystemDashboardProps> = ({ onNotify }) =>
             <div className="flex-1 min-w-0 space-y-1.5 text-xs">
               <div
                 className="font-bold text-white text-[13px] truncate tracking-wide mb-1"
-                title={gpu?.name || 'NVIDIA GeForce RTX 5070 Ti'}
+                title={gpu?.name || 'Ekran Kartı'}
               >
-                {formatGpuName(gpu?.name || 'NVIDIA GeForce RTX 5070 Ti')}
+                {formatGpuName(gpu?.name)}
               </div>
 
               <div className="flex justify-between items-center text-slate-400 gap-1.5">
                 <span className="truncate text-slate-400">Temperature</span>
                 <span className="font-bold text-white font-mono shrink-0 whitespace-nowrap">
-                  {gpu?.tempC ? `${gpu.tempC} °C` : '30 °C'}
+                  {gpu?.tempC ? `${gpu.tempC} °C` : '--'}
                 </span>
               </div>
 
               <div className="flex justify-between items-center text-slate-400 gap-1.5">
                 <span className="truncate pr-1 text-slate-400">Power</span>
                 <span className="font-bold text-white font-mono shrink-0 whitespace-nowrap">
-                  {gpu?.powerW ? `${gpu.powerW} W` : '27.5 W'}
+                  {gpu?.powerW ? `${gpu.powerW} W` : '--'}
                 </span>
               </div>
 
               <div className="flex justify-between items-center text-slate-400 gap-1.5">
                 <span className="truncate pr-1 text-slate-400">Core Clock</span>
                 <span className="font-bold text-white font-mono shrink-0 whitespace-nowrap">
-                  {gpu?.coreClockMhz ? `${gpu.coreClockMhz} MHz` : '945 MHz'}
+                  {gpu?.coreClockMhz ? `${gpu.coreClockMhz} MHz` : '--'}
                 </span>
               </div>
 
               <div className="flex justify-between items-center text-slate-400 gap-1.5">
                 <span className="truncate pr-1 text-slate-400">Mem Clock</span>
                 <span className="font-bold text-white font-mono shrink-0 whitespace-nowrap">
-                  {gpu?.memClockMhz ? `${gpu.memClockMhz} MHz` : '405 MHz'}
+                  {gpu?.memClockMhz ? `${gpu.memClockMhz} MHz` : '--'}
                 </span>
               </div>
             </div>

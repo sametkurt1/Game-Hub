@@ -169,7 +169,6 @@ $beforeMem = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory
 [WinRamCleaner]::PurgeStandbyAndCache()
 
 # 2. Trim working sets for Game Hub and background applications (>20MB)
-$pids = @()
 $procs = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.WorkingSet64 -gt 20000000 }
 foreach ($p in $procs) {
     try {

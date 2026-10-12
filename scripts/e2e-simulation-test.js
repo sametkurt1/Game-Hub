@@ -131,10 +131,13 @@ async function runE2ETest() {
     console.log(`          Shortcut path checked: ${lnkPath}`);
   }
 
-  // Clean up mock game & test database entry
+  // Clean up mock game, test database entry & created shortcut
   db.deleteGame(gameId);
   try {
     fs.rmSync(path.join(__dirname, 'mock_games'), { recursive: true, force: true });
+    if (fs.existsSync(lnkPath)) {
+      fs.unlinkSync(lnkPath);
+    }
   } catch {}
 
   console.log('\n====================================================');

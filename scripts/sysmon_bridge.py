@@ -2,7 +2,7 @@ import sys
 import os
 import json
 
-sysmon_dir = r"C:\Users\Samet\Documents\Projeler\System-Monitor"
+sysmon_dir = os.environ.get("SYSMON_DIR", r"C:\Users\Samet\Documents\Projeler\System-Monitor")
 if os.path.isdir(sysmon_dir) and sysmon_dir not in sys.path:
     sys.path.insert(0, sysmon_dir)
 

@@ -213,10 +213,6 @@ export class ProcessService {
     return this.activeSessions.has(gameId);
   }
 
-  public getRunningGameIds(): string[] {
-    return Array.from(this.activeSessions.keys());
-  }
-
   private startMonitor() {
     if (this.checkInterval) return;
 
