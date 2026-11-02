@@ -3,17 +3,20 @@ import { shell } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
 import { DatabaseService } from './database.service';
+import { logger } from '../logger';
 
 interface RunningSession {
   gameId: string;
   pid: number | null;
   exeName: string;
   startTime: number;
-  missCount?: number;
+  lastSeenAlive: number;
+  missCount: number;
 }
 
 export class ProcessService {
   private activeSessions: Map<string, RunningSession> = new Map();
+  private launchingGameIds: Set<string> = new Set();
   private checkInterval: NodeJS.Timeout | null = null;
   private onRunningChangedCallback?: (data: {
     gameId: string;
@@ -37,10 +40,28 @@ export class ProcessService {
     this.onRunningChangedCallback = callback;
   }
 
+  public getActivePids(): number[] {
+    const pids: number[] = [];
+    for (const session of this.activeSessions.values()) {
+      if (session.pid && session.pid > 0) {
+        pids.push(session.pid);
+      }
+    }
+    return pids;
+  }
+
   /**
    * Launch a game executable safely with elevation fallback.
    */
   public async launchGame(gameId: string): Promise<{ success: boolean; error?: string }> {
+    if (this.launchingGameIds.has(gameId)) {
+      return { success: false, error: 'Oyun zaten başlatılıyor, lütfen bekleyin.' };
+    }
+
+    if (this.activeSessions.has(gameId)) {
+      return { success: false, error: 'Bu oyun zaten çalışıyor.' };
+    }
+
     const game = this.dbService.getGame(gameId);
     if (!game) {
       return { success: false, error: 'Oyun kütüphanede bulunamadı.' };
@@ -53,64 +74,62 @@ export class ProcessService {
       };
     }
 
-    if (this.activeSessions.has(gameId)) {
-      return { success: false, error: 'Bu oyun zaten çalışıyor.' };
-    }
+    this.launchingGameIds.add(gameId);
 
     const exeDir = path.dirname(game.exePath);
     const exeName = path.basename(game.exePath);
 
-    return new Promise((resolve) => {
-      let resolved = false;
+    try {
+      return await new Promise((resolve) => {
+        let resolved = false;
 
-      // Safe spawn attempt
-      try {
-        const child = spawn(game.exePath, [], {
-          cwd: exeDir,
-          detached: true,
-          stdio: 'ignore',
-          windowsHide: false,
-        });
+        // Direct spawn attempt
+        try {
+          const child = spawn(game.exePath, [], {
+            cwd: exeDir,
+            detached: true,
+            stdio: 'ignore',
+            windowsHide: false,
+          });
 
-        // Always catch error event so uncaughtException is NEVER emitted!
-        child.on('error', async (err: any) => {
-          console.warn(
-            `Direct spawn failed for ${game.name} (${err?.code || err?.message}). Attempting elevated Windows Shell launch...`
-          );
+          child.on('error', async (err: unknown) => {
+            const errorObj = err as NodeJS.ErrnoException;
+            logger.warn(`Direct spawn failed for ${game.name} (${errorObj?.code || errorObj?.message}). Trying Windows Shell launch...`);
 
-          if (!resolved) {
-            resolved = true;
-            // Fallback: Launch via Windows Shell (Start-Process) to support games needing Administrator / UAC
-            const fallbackRes = await this.launchViaShell(game.exePath, exeDir, gameId, exeName);
-            resolve(fallbackRes);
-          }
-        });
-
-        child.unref();
-
-        if (child.pid) {
-          // Wait briefly (300ms) to verify that an immediate EACCES error does not occur
-          setTimeout(() => {
             if (!resolved) {
               resolved = true;
-              this.recordSessionStart(gameId, child.pid ?? null, exeName);
-              resolve({ success: true });
+              const fallbackRes = await this.launchViaShell(game.exePath, exeDir, gameId, exeName);
+              resolve(fallbackRes);
             }
-          }, 300);
-        } else {
+          });
+
+          child.unref();
+
+          if (child.pid) {
+            setTimeout(() => {
+              if (!resolved) {
+                resolved = true;
+                this.recordSessionStart(gameId, child.pid ?? null, exeName);
+                resolve({ success: true });
+              }
+            }, 300);
+          } else {
+            if (!resolved) {
+              resolved = true;
+              this.launchViaShell(game.exePath, exeDir, gameId, exeName).then(resolve);
+            }
+          }
+        } catch (err) {
+          logger.warn('Direct spawn exception, falling back to shell launch:', err);
           if (!resolved) {
             resolved = true;
             this.launchViaShell(game.exePath, exeDir, gameId, exeName).then(resolve);
           }
         }
-      } catch (err: any) {
-        console.warn('Spawn synchronous exception, falling back to shell launch:', err);
-        if (!resolved) {
-          resolved = true;
-          this.launchViaShell(game.exePath, exeDir, gameId, exeName).then(resolve);
-        }
-      }
-    });
+      });
+    } finally {
+      this.launchingGameIds.delete(gameId);
+    }
   }
 
   /**
@@ -134,22 +153,23 @@ export class ProcessService {
           { windowsHide: true },
           async (error) => {
             if (error) {
-              console.warn('PowerShell Start-Process failed, trying Electron shell.openPath fallback...', error);
+              logger.warn('PowerShell Start-Process failed, trying Electron shell.openPath fallback...', error);
               try {
                 const openErr = await shell.openPath(exePath);
                 if (openErr) {
                   resolve({
                     success: false,
-                    error: `Oyun başlatılamadı (Yönetici izni veya dosya erişimi reddedildi):\n${openErr}`,
+                    error: `Oyun başlatılamadı:\n${openErr}`,
                   });
                 } else {
                   this.recordSessionStart(gameId, null, exeName);
                   resolve({ success: true });
                 }
-              } catch (e: any) {
+              } catch (e: unknown) {
+                const errObj = e as Error;
                 resolve({
                   success: false,
-                  error: `Oyun başlatılamadı: ${e?.message || 'Bilinmeyen hata'}`,
+                  error: `Oyun başlatılamadı: ${errObj?.message || 'Bilinmeyen hata'}`,
                 });
               }
             } else {
@@ -158,8 +178,7 @@ export class ProcessService {
             }
           }
         );
-      } catch (err: any) {
-        // Ultimate fallback
+      } catch (err) {
         shell
           .openPath(exePath)
           .then((openErr) => {
@@ -173,10 +192,11 @@ export class ProcessService {
               resolve({ success: true });
             }
           })
-          .catch((e: any) => {
+          .catch((e: unknown) => {
+            const errObj = e as Error;
             resolve({
               success: false,
-              error: `Oyun başlatılamadı: ${e?.message || 'Bilinmeyen hata'}`,
+              error: `Oyun başlatılamadı: ${errObj?.message || 'Bilinmeyen hata'}`,
             });
           });
       }
@@ -184,8 +204,8 @@ export class ProcessService {
   }
 
   private recordSessionStart(gameId: string, pid: number | null, exeName: string) {
-    const startTime = Date.now();
-    const lastPlayedIso = new Date().toISOString();
+    const now = Date.now();
+    const lastPlayedIso = new Date(now).toISOString();
     const game = this.dbService.getGame(gameId);
 
     this.dbService.updateGame(gameId, {
@@ -196,7 +216,9 @@ export class ProcessService {
       gameId,
       pid,
       exeName,
-      startTime,
+      startTime: now,
+      lastSeenAlive: now,
+      missCount: 0,
     });
 
     if (this.onRunningChangedCallback) {
@@ -227,14 +249,14 @@ export class ProcessService {
     for (const [gameId, session] of Array.from(this.activeSessions.entries())) {
       let isAlive = false;
 
-      // 1. If PID is available, test via process.kill
+      // 1. If PID is available, test via process.kill(pid, 0)
       if (session.pid) {
         try {
           process.kill(session.pid, 0);
           isAlive = true;
-        } catch (e: any) {
-          if (e.code === 'EPERM') {
-            // Process exists but is elevated / different user permission -> definitely alive!
+        } catch (e: unknown) {
+          const errObj = e as NodeJS.ErrnoException;
+          if (errObj.code === 'EPERM') {
             isAlive = true;
           } else {
             isAlive = false;
@@ -242,25 +264,25 @@ export class ProcessService {
         }
       }
 
-      // 2. If PID test indicated not alive or PID was null (shell launch), double check by exeName
+      // 2. If PID test indicated not alive or PID was null, double check by exact process name
       if (!isAlive && session.exeName) {
         isAlive = await this.checkProcessNameRunning(session.exeName);
       }
 
       if (isAlive) {
         session.missCount = 0;
+        session.lastSeenAlive = Date.now();
         continue;
       }
 
-      // Grace period: allow 3 consecutive missed cycles (~9 seconds) before closing session.
-      // This protects games during launcher-to-game transitions (e.g. Palworld, GTA V, Steam launchers).
+      // Allow 3 consecutive missed cycles (~9 seconds) to protect launcher transitions
       session.missCount = (session.missCount || 0) + 1;
       if (session.missCount < 3) {
         continue;
       }
 
-      // 3. Process has truly exited
-      const durationSec = Math.max(1, Math.floor((Date.now() - session.startTime) / 1000));
+      // Process has truly exited: compute playtime using lastSeenAlive
+      const durationSec = Math.max(1, Math.floor((session.lastSeenAlive - session.startTime) / 1000));
       const game = this.dbService.getGame(gameId);
       const newPlayTime = (game?.playTime || 0) + durationSec;
 
@@ -281,35 +303,54 @@ export class ProcessService {
     }
   }
 
+  /**
+   * Check whether a process image is running using exact image name matches.
+   * Avoids false positives from partial substring matches across tasklist output.
+   */
   private checkProcessNameRunning(exeName: string): Promise<boolean> {
     return new Promise((resolve) => {
-      const cleanBase = exeName.replace(/\.exe$/i, '').toLowerCase();
+      const targetLower = exeName.toLowerCase();
+      const cleanBase = targetLower.replace(/\.exe$/i, '');
+      const shippingExe = `${cleanBase}-win64-shipping.exe`;
 
-      // First try exact image name
-      execFile('tasklist.exe', ['/fi', `imagename eq ${exeName}`], (err, stdout) => {
-        if (!err && stdout && stdout.toLowerCase().includes(exeName.toLowerCase())) {
-          return resolve(true);
+      execFile('tasklist.exe', ['/fo', 'csv', '/nh'], { windowsHide: true }, (err, stdout) => {
+        if (err || !stdout) {
+          return resolve(false);
         }
 
-        // Second try prefix wildcard (e.g. "palworld*" matches "Palworld-Win64-Shipping.exe")
-        execFile('tasklist.exe', ['/fi', `imagename eq ${cleanBase}*`], (err2, stdout2) => {
-          if (!err2 && stdout2 && stdout2.toLowerCase().includes(cleanBase)) {
-            return resolve(true);
-          }
-
-          // Third check: general tasklist search for shipping / sub-executables
-          execFile('tasklist.exe', ['/fo', 'csv', '/nh'], (err3, stdout3) => {
-            if (!err3 && stdout3) {
-              const lower = stdout3.toLowerCase();
-              if (lower.includes(cleanBase)) {
-                return resolve(true);
-              }
+        const lines = stdout.split(/\r?\n/);
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          // Parse CSV: "imagename.exe","pid","session","mem"
+          const match = line.match(/^"([^"]+)"/);
+          if (match && match[1]) {
+            const imageName = match[1].toLowerCase();
+            if (imageName === targetLower || imageName === shippingExe) {
+              return resolve(true);
             }
-            resolve(false);
-          });
-        });
+          }
+        }
+
+        resolve(false);
       });
     });
+  }
+
+  /**
+   * Called during application shutdown to ensure all active session playtimes are saved.
+   */
+  public saveAllRunningSessionsOnQuit() {
+    for (const [gameId, session] of this.activeSessions.entries()) {
+      const durationSec = Math.max(1, Math.floor((session.lastSeenAlive - session.startTime) / 1000));
+      const game = this.dbService.getGame(gameId);
+      if (game) {
+        const newPlayTime = (game.playTime || 0) + durationSec;
+        this.dbService.updateGame(gameId, {
+          playTime: newPlayTime,
+        });
+      }
+    }
+    this.activeSessions.clear();
   }
 
   public destroy() {
@@ -317,6 +358,6 @@ export class ProcessService {
       clearInterval(this.checkInterval);
       this.checkInterval = null;
     }
-    this.activeSessions.clear();
+    this.saveAllRunningSessionsOnQuit();
   }
 }

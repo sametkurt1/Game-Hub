@@ -1,20 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   X,
   Settings as SettingsIcon,
-  Monitor,
   FolderOpen,
-  Check,
   Loader2,
   HardDrive,
   Info,
-  ExternalLink,
   Zap,
-  Minimize2,
   Sparkles,
-  Shield,
-  ShieldAlert,
-  ShieldCheck,
 } from 'lucide-react';
 import { AppSettings } from '../../types/game';
 
@@ -23,8 +16,6 @@ interface SettingsModalProps {
   onClose: () => void;
   settings: AppSettings;
   onUpdateSettings: (newSettings: Partial<AppSettings>) => Promise<void>;
-  onCreateDesktopShortcut: () => Promise<void>;
-  onCreateStartMenuShortcut: () => Promise<void>;
   onOpenDataFolder: () => Promise<void>;
   onTrimMemory?: () => Promise<{ success: boolean; message: string }>;
 }
@@ -34,51 +25,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   settings,
   onUpdateSettings,
-  onCreateDesktopShortcut,
-  onCreateStartMenuShortcut,
   onOpenDataFolder,
   onTrimMemory,
 }) => {
-  const [creatingDesktop, setCreatingDesktop] = useState(false);
-  const [creatingStart, setCreatingStart] = useState(false);
   const [trimmingMemory, setTrimmingMemory] = useState(false);
   const [trimStatus, setTrimStatus] = useState<string | null>(null);
-  const [isPreviewing, setIsPreviewing] = useState(false);
-  const [elevated, setElevated] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    if (isOpen && window.gameHub?.isElevated) {
-      window.gameHub.isElevated().then(setElevated).catch(() => setElevated(true));
-    }
-    return () => {
-      if (isPreviewing) {
-        window.gameHub?.toggleFpsOverlay(false);
-      }
-    };
-  }, [isOpen]);
 
   if (!isOpen) return null;
 
   const handleToggle = async (key: keyof AppSettings) => {
     await onUpdateSettings({ [key]: !settings[key] });
-  };
-
-  const handleDesktopShortcut = async () => {
-    setCreatingDesktop(true);
-    try {
-      await onCreateDesktopShortcut();
-    } finally {
-      setCreatingDesktop(false);
-    }
-  };
-
-  const handleStartMenuShortcut = async () => {
-    setCreatingStart(true);
-    try {
-      await onCreateStartMenuShortcut();
-    } finally {
-      setCreatingStart(false);
-    }
   };
 
   const handleTrimMemory = async () => {
@@ -121,12 +77,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="p-6 space-y-6 overflow-y-auto flex-1">
           {/* 1. Performance & Memory Optimization */}
           <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
-                <Zap className="w-3.5 h-3.5" />
-                <span>Performans &amp; RAM Optimizasyonu</span>
-              </h3>
-            </div>
+            <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+              <Zap className="w-3.5 h-3.5" />
+              <span>Performans &amp; RAM Optimizasyonu</span>
+            </h3>
 
             <div className="space-y-2 bg-slate-950/60 p-3.5 rounded-xl border border-emerald-500/20">
               <label className="flex items-start justify-between cursor-pointer py-1 gap-3">
@@ -138,7 +92,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-400 leading-tight">
-                    Oyun açıldığında Game Hub'ın belleğini serbest bırakarak RAM kullanımını ~15-20 MB seviyesine çeker.
+                    Oyun açıldığında Game Hub'ın belleğini serbest bırakarak RAM kullanımını minimum seviyeye çeker.
                   </p>
                 </div>
                 <input
@@ -157,7 +111,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     Oyun Başlayınca Simge Durumuna Küçült
                   </div>
                   <p className="text-[11px] text-slate-400 leading-tight">
-                    Oyun başladığında pencereyi otomatik küçülterek GPU ve CPU kullanımını sıfıra indirir.
+                    Oyun başladığında pencereyi otomatik küçülterek arka plandaki kaynak kullanımını sıfıra indirir.
                   </p>
                 </div>
                 <input
@@ -221,126 +175,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </div>
 
-          {/* 2. In-Game FPS & Hardware Overlay (PresentMon) */}
-          <div className="space-y-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-1.5">
-              <Monitor className="w-3.5 h-3.5" />
-              <span>Oyun İçi FPS & Donanım Göstergesi (PresentMon)</span>
-            </h3>
-
-            <div className="space-y-2.5 bg-slate-950/60 p-3.5 rounded-xl border border-cyan-500/20">
-              <label className="flex items-start justify-between cursor-pointer py-1 gap-3">
-                <div className="space-y-0.5">
-                  <div className="text-xs font-medium text-slate-200">
-                    Oyun Başlatıldığında FPS Sayacını Göster
-                  </div>
-                  <p className="text-[11px] text-slate-400 leading-tight">
-                    Game Hub üzerinden bir oyun açıldığında PresentMon ile gerçek zamanlı FPS, frametime, 1% low ve donanım kullanımını oyun üzerinde gösterir.
-                  </p>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={Boolean(settings.showFpsOverlay)}
-                  onChange={() => handleToggle('showFpsOverlay')}
-                  className="w-4 h-4 rounded text-cyan-500 bg-slate-800 border-slate-700 focus:ring-cyan-500 cursor-pointer mt-0.5"
-                />
-              </label>
-
-              {settings.showFpsOverlay && (
-                <>
-                  <div className="h-px bg-slate-800/60" />
-
-                  {/* Position selector */}
-                  <div className="flex items-center justify-between text-xs py-1">
-                    <span className="text-slate-300">Ekrandaki Konum:</span>
-                    <select
-                      value={settings.fpsOverlayPosition || 'top-left'}
-                      onChange={(e) => onUpdateSettings({ fpsOverlayPosition: e.target.value as any })}
-                      className="bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg px-2.5 py-1 focus:outline-none focus:border-cyan-500 cursor-pointer"
-                    >
-                      <option value="top-left">Sol Üst (Varsayılan)</option>
-                      <option value="top-right">Sağ Üst</option>
-                      <option value="bottom-left">Sol Alt</option>
-                      <option value="bottom-right">Sağ Alt</option>
-                    </select>
-                  </div>
-
-                  {/* Mode selector */}
-                  <div className="flex items-center justify-between text-xs py-1">
-                    <span className="text-slate-300">Görünüm Modu:</span>
-                    <select
-                      value={settings.fpsOverlayMode || 'full'}
-                      onChange={(e) => onUpdateSettings({ fpsOverlayMode: e.target.value as any })}
-                      className="bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg px-2.5 py-1 focus:outline-none focus:border-cyan-500 cursor-pointer"
-                    >
-                      <option value="full">Tam Detaylı (FPS + GPU + CPU + RAM)</option>
-                      <option value="compact">Kompakt (Sadece FPS)</option>
-                    </select>
-                  </div>
-
-                  {/* Elevation status notice */}
-                  {elevated === false && (
-                    <div className="flex items-center justify-between p-2.5 rounded-lg bg-amber-950/40 border border-amber-600/30 text-[11px] text-amber-200">
-                      <div className="flex items-center gap-2">
-                        <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0" />
-                        <span>Oyun içi PresentMon FPS takibi için Yönetici Yetkisi gereklidir.</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => window.gameHub?.relaunchAsAdmin()}
-                        className="px-2.5 py-1 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 rounded-md font-medium shrink-0 cursor-pointer text-[10px]"
-                      >
-                        Yönetici Olarak Başlat
-                      </button>
-                    </div>
-                  )}
-
-                  {elevated === true && (
-                    <div className="flex items-center gap-1.5 text-[11px] text-emerald-400 px-1">
-                      <ShieldCheck className="w-3.5 h-3.5" />
-                      <span>Yönetici yetkisi aktif — PresentMon ETW motoru hazır.</span>
-                    </div>
-                  )}
-
-                  <div className="pt-1 flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = !isPreviewing;
-                        setIsPreviewing(next);
-                        window.gameHub?.toggleFpsOverlay(next, settings.fpsOverlayPosition, settings.fpsOverlayMode);
-                      }}
-                      className={`px-3 py-1 border rounded-lg text-xs font-medium cursor-pointer transition-colors ${
-                        isPreviewing
-                          ? 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border-amber-500/40'
-                          : 'bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-300 border-cyan-500/30'
-                      }`}
-                    >
-                      {isPreviewing ? 'Önizlemeyi Gizle' : "Overlay'i Ekranda Önizle"}
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-
           {/* 2. General Preferences */}
           <div className="space-y-3">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">Genel Tercihler</h3>
 
             <div className="space-y-2 bg-slate-950/60 p-3.5 rounded-xl border border-slate-800/80">
-              <label className="flex items-center justify-between cursor-pointer py-1">
-                <span className="text-xs text-slate-200">Windows açılışında Game Hub'ı başlat</span>
-                <input
-                  type="checkbox"
-                  checked={settings.launchOnStartup}
-                  onChange={() => handleToggle('launchOnStartup')}
-                  className="w-4 h-4 rounded text-violet-600 bg-slate-800 border-slate-700 focus:ring-violet-500 cursor-pointer"
-                />
-              </label>
-
-              <div className="h-px bg-slate-800/60" />
-
               <label className="flex items-center justify-between cursor-pointer py-1">
                 <span className="text-xs text-slate-200">Kapatılınca sistem tepsisine küçült (Tray)</span>
                 <input
@@ -377,56 +216,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </div>
 
-          {/* 3. Shortcuts Management */}
+          {/* 3. Storage & Data Folder */}
           <div className="space-y-3">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-              Windows Kısayolları
-            </h3>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={handleDesktopShortcut}
-                disabled={creatingDesktop}
-                className="flex items-center justify-center gap-2 p-3 bg-slate-950/70 hover:bg-slate-800/80 border border-slate-800 rounded-xl text-xs font-semibold text-slate-200 transition-colors cursor-pointer"
-              >
-                {creatingDesktop ? (
-                  <Loader2 className="w-4 h-4 animate-spin text-violet-400" />
-                ) : (
-                  <Monitor className="w-4 h-4 text-violet-400" />
-                )}
-                <span>Masaüstü Kısayolu Oluştur</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleStartMenuShortcut}
-                disabled={creatingStart}
-                className="flex items-center justify-center gap-2 p-3 bg-slate-950/70 hover:bg-slate-800/80 border border-slate-800 rounded-xl text-xs font-semibold text-slate-200 transition-colors cursor-pointer"
-              >
-                {creatingStart ? (
-                  <Loader2 className="w-4 h-4 animate-spin text-cyan-400" />
-                ) : (
-                  <ExternalLink className="w-4 h-4 text-cyan-400" />
-                )}
-                <span>Başlat Menüsü Kısayolu</span>
-              </button>
-            </div>
-          </div>
-
-          {/* 4. Storage & Data Folder */}
-          <div className="space-y-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-              Veritabanı &amp; Önbellek
+              Veritabanı &amp; Depolama
             </h3>
 
             <div className="p-3.5 bg-slate-950/60 rounded-xl border border-slate-800/80 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <HardDrive className="w-5 h-5 text-indigo-400 shrink-0" />
                 <div>
-                  <div className="text-xs font-semibold text-slate-200">Game Hub Veri Klasörü</div>
+                  <div className="text-xs font-semibold text-slate-200">Taşınabilir Veri Klasörü</div>
                   <div className="text-[11px] text-slate-500 font-mono">
-                    %LOCALAPPDATA%\GameHub
+                    GameHubData
                   </div>
                 </div>
               </div>
@@ -441,11 +243,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </div>
 
-          {/* 5. About */}
+          {/* 4. About */}
           <div className="p-3.5 bg-slate-950/40 rounded-xl border border-slate-800/60 flex items-center gap-3 text-xs text-slate-400">
             <Info className="w-4 h-4 text-slate-500 shrink-0" />
             <div>
-              <span className="font-semibold text-slate-300">Game Hub v1.0.0</span> &bull; Windows 10 &amp; 11 Edition. Hızlı, sade ve modern oyun kütüphanesi.
+              <span className="font-semibold text-slate-300">Game Hub v1.0.1</span> &bull; Portable Edition. Hızlı, sade ve modern oyun kütüphanesi.
             </div>
           </div>
         </div>

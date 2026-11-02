@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { Game, AppSettings, GameMetadata } from '../types/game';
+import { Game, AppSettings, GameMetadata, SystemMetrics } from '../types/game';
 
 contextBridge.exposeInMainWorld('gameHub', {
   getGames: (): Promise<Game[]> => ipcRenderer.invoke('games:get'),
@@ -28,40 +28,33 @@ contextBridge.exposeInMainWorld('gameHub', {
   getSettings: (): Promise<AppSettings> => ipcRenderer.invoke('settings:get'),
   updateSettings: (settings: Partial<AppSettings>): Promise<AppSettings> =>
     ipcRenderer.invoke('settings:update', settings),
-  createDesktopShortcut: () => ipcRenderer.invoke('system:create-desktop-shortcut'),
-  createStartMenuShortcut: () => ipcRenderer.invoke('system:create-start-menu-shortcut'),
   openDataFolder: () => ipcRenderer.invoke('system:open-data-folder'),
   trimMemory: () => ipcRenderer.invoke('system:trim-memory'),
   cleanRamComplete: () => ipcRenderer.invoke('system:clean-ram-complete'),
-  getSystemMetrics: () => ipcRenderer.invoke('system:get-metrics'),
-  toggleFpsOverlay: (show: boolean, position?: string, mode?: string) =>
-    ipcRenderer.invoke('fps:toggle-overlay', show, position, mode),
-  applyFpsOverlaySettings: (settings: unknown) =>
-    ipcRenderer.invoke('fps:apply-settings', settings),
-  openSystemMonitorExternal: () => ipcRenderer.invoke('system:open-system-monitor-external'),
-  isElevated: (): Promise<boolean> => ipcRenderer.invoke('system:is-elevated'),
-  relaunchAsAdmin: (): Promise<boolean> => ipcRenderer.invoke('system:relaunch-as-admin'),
+  getSystemMetrics: (): Promise<SystemMetrics> => ipcRenderer.invoke('system:get-metrics'),
+  subscribeTelemetry: () => ipcRenderer.invoke('telemetry:subscribe'),
+  unsubscribeTelemetry: () => ipcRenderer.invoke('telemetry:unsubscribe'),
 
   onGameRunningChanged: (
     callback: (data: { gameId: string; isRunning: boolean; playTime: number; lastPlayed?: string }) => void
   ) => {
-    const listener = (_event: any, data: any) => callback(data);
+    const listener = (_event: Electron.IpcRendererEvent, data: { gameId: string; isRunning: boolean; playTime: number; lastPlayed?: string }) => callback(data);
     ipcRenderer.on('game:running-changed', listener);
     return () => {
       ipcRenderer.removeListener('game:running-changed', listener);
     };
   },
 
-  onSystemMetricsUpdate: (callback: (metrics: any) => void) => {
-    const listener = (_event: any, data: any) => callback(data);
+  onSystemMetricsUpdate: (callback: (metrics: SystemMetrics) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, data: SystemMetrics) => callback(data);
     ipcRenderer.on('system:metrics-updated', listener);
     return () => {
       ipcRenderer.removeListener('system:metrics-updated', listener);
     };
   },
 
-  onRamCleaned: (callback: (data: { success: boolean; freedBytes: number; message: string }) => void) => {
-    const listener = (_event: any, data: any) => callback(data);
+  onRamCleaned: (callback: (data: { message: string }) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, data: { message: string }) => callback(data);
     ipcRenderer.on('system:ram-cleaned', listener);
     return () => {
       ipcRenderer.removeListener('system:ram-cleaned', listener);

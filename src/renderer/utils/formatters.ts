@@ -20,25 +20,27 @@ export function formatPlayTime(seconds: number): string {
 }
 
 /**
- * Formats ISO date to readable relative or localized date.
+ * Formats ISO date to readable relative or localized date using calendar-day boundaries.
  */
 export function formatLastPlayed(isoDate: string | null): string {
   if (!isoDate) return 'Hiç oynanmadı';
 
   const date = new Date(isoDate);
   const now = new Date();
-  const diffMs = now.getTime() - date.getTime();
-  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const dateStart = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  const diffDays = Math.round((todayStart - dateStart) / (1000 * 60 * 60 * 24));
 
   if (diffDays === 0) {
-    // Check if it's today
-    if (now.getDate() === date.getDate()) {
-      return `Bugün ${date.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}`;
-    }
-    return 'Dün';
+    return `Bugün ${date.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}`;
   }
-  if (diffDays === 1) return 'Dün';
-  if (diffDays < 7) return `${diffDays} gün önce`;
+  if (diffDays === 1) {
+    return `Dün ${date.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}`;
+  }
+  if (diffDays < 7) {
+    return `${diffDays} gün önce`;
+  }
 
   return date.toLocaleDateString('tr-TR', {
     day: 'numeric',
@@ -48,14 +50,13 @@ export function formatLastPlayed(isoDate: string | null): string {
 }
 
 /**
- * Resolves local cover path into standard protocol or image url
+ * Resolves cover path into web url or local gamehub-cover protocol
  */
 export function getCoverImageUrl(coverPath: string | null | undefined): string | null {
   if (!coverPath) return null;
   if (coverPath.startsWith('http://') || coverPath.startsWith('https://')) {
     return coverPath;
   }
-  // Local file path: use custom gamehub-cover protocol
   return `gamehub-cover://local/${encodeURIComponent(coverPath)}`;
 }
 

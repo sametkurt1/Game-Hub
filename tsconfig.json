@@ -14,10 +14,9 @@
     "noUnusedLocals": false,
     "noUnusedParameters": false,
     "noFallthroughCasesInSwitch": true,
-    "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"]
+      "@/*": ["./src/*"]
     }
   },
-  "include": ["src/renderer/**/*", "src/types/**/*", "vite.config.mts"]
+  "include": ["src/renderer/**/*", "src/types/**/*", "src/vite-env.d.ts", "vite.config.mts"]
 }

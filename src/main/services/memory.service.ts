@@ -1,12 +1,15 @@
 import { execFile } from 'child_process';
 import { BrowserWindow } from 'electron';
 import { AppSettings } from '../../types/game';
+import { logger } from '../logger';
 
 export class MemoryService {
+  private isCleaning = false;
+
   /**
    * Trims working set memory of Game Hub processes (Main, Renderer, GPU).
    * In Windows, this flushes cached memory to standby/system pool,
-   * dropping RAM consumption drastically (e.g. from 120MB+ down to 15-25MB).
+   * reducing idle RAM consumption.
    */
   public async trimWorkingSet(): Promise<{ success: boolean; message: string }> {
     if (process.platform !== 'win32') {
@@ -21,6 +24,7 @@ export class MemoryService {
       // ignore
     }
 
+    // Note: Do NOT use $pid as a loop variable because $PID is a read-only automatic variable in PowerShell!
     const script = `
 $code = @'
 using System;
@@ -32,22 +36,22 @@ public class Win32MemOptimizer {
 '@
 Add-Type -TypeDefinition $code -Language CSharp -ErrorAction SilentlyContinue
 
-$pids = @()
+$hubPids = @()
 $procNames = @('Game Hub', 'Game Hub.exe', 'electron', 'electron.exe')
-foreach ($name in $procNames) {
-    $procs = Get-Process -Name $name -ErrorAction SilentlyContinue
-    if ($procs) {
-        $pids += $procs.Id
+foreach ($pName in $procNames) {
+    $found = Get-Process -Name $pName -ErrorAction SilentlyContinue
+    if ($found) {
+        $hubPids += $found.Id
     }
 }
-$pids += $pid
+$hubPids += $PID
 
-$pids = $pids | Select-Object -Unique
-foreach ($pId in $pids) {
+$uniquePids = $hubPids | Select-Object -Unique
+foreach ($targetPid in $uniquePids) {
     try {
-        $p = [System.Diagnostics.Process]::GetProcessById($pId)
-        if ($p -and -not $p.HasExited) {
-            [Win32MemOptimizer]::EmptyWorkingSet($p.Handle) | Out-Null
+        $proc = [System.Diagnostics.Process]::GetProcessById($targetPid)
+        if ($proc -and -not $proc.HasExited) {
+            [Win32MemOptimizer]::EmptyWorkingSet($proc.Handle) | Out-Null
         }
     } catch {}
 }
@@ -61,10 +65,10 @@ foreach ($pId in $pids) {
         { windowsHide: true },
         (error) => {
           if (error) {
-            console.warn('Memory trim notice:', error.message);
-            resolve({ success: false, message: 'Bellek temizleme işlemi tamamlanamadı.' });
+            logger.warn('Memory trim warning:', error.message);
+            resolve({ success: false, message: 'Game Hub bellek optimizasyonu tamamlanamadı.' });
           } else {
-            resolve({ success: true, message: 'Game Hub RAM kullanımı minimum seviyeye indirildi.' });
+            resolve({ success: true, message: 'Game Hub bellek kullanımı optimize edildi.' });
           }
         }
       );
@@ -72,14 +76,20 @@ foreach ($pId in $pids) {
   }
 
   /**
-   * Complete RAM Cleaner (System-Monitor parity):
-   * Purges Windows Standby list, flushes system file cache and trims working sets.
-   * Invoked via mouse scroll click (middle-click) on the system tray icon or via System dashboard.
+   * Complete RAM Cleaner:
+   * Purges Windows Standby list and flushes working sets of background apps.
+   * Excludes running games so in-game performance is not degraded.
    */
-  public async cleanRamComplete(): Promise<{ success: boolean; freedBytes: number; message: string }> {
+  public async cleanRamComplete(excludePids: number[] = []): Promise<{ success: boolean; freedBytes: number; message: string }> {
     if (process.platform !== 'win32') {
       return { success: false, freedBytes: 0, message: 'RAM temizleme yalnızca Windows sistemlerde desteklenir.' };
     }
+
+    if (this.isCleaning) {
+      return { success: false, freedBytes: 0, message: 'Temizleme işlemi zaten devam ediyor.' };
+    }
+
+    this.isCleaning = true;
 
     try {
       if (typeof global.gc === 'function') {
@@ -88,6 +98,8 @@ foreach ($pId in $pids) {
     } catch {
       // ignore
     }
+
+    const excludeList = excludePids.filter(p => p > 0).join(',');
 
     const script = `
 $code = @'
@@ -126,7 +138,7 @@ public class WinRamCleaner {
         public int Attributes;
     }
 
-    public static void TryEnablePrivilege(string priv) {
+    public static bool TryEnablePrivilege(string priv) {
         try {
             IntPtr token;
             if (OpenProcessToken(GetCurrentProcess(), 0x0020 | 0x0008, out token)) {
@@ -137,13 +149,14 @@ public class WinRamCleaner {
                         tp.PrivilegeCount = 1;
                         tp.Luid = luid;
                         tp.Attributes = 0x00000002;
-                        AdjustTokenPrivileges(token, false, ref tp, Marshal.SizeOf(tp), IntPtr.Zero, IntPtr.Zero);
+                        return AdjustTokenPrivileges(token, false, ref tp, Marshal.SizeOf(tp), IntPtr.Zero, IntPtr.Zero);
                     }
                 } finally {
                     CloseHandle(token);
                 }
             }
         } catch {}
+        return false;
     }
 
     public static void PurgeStandbyAndCache() {
@@ -153,9 +166,11 @@ public class WinRamCleaner {
             SetSystemFileCacheSize((IntPtr)(-1), (IntPtr)(-1), 0);
         } catch {}
         try {
-            int flush = 1;
+            // Command 3: MemoryFlushModifiedList
+            int flush = 3;
             NtSetSystemInformation(80, ref flush, 4);
-            int purge = 2;
+            // Command 4: MemoryPurgeStandbyList
+            int purge = 4;
             NtSetSystemInformation(80, ref purge, 4);
         } catch {}
     }
@@ -168,11 +183,17 @@ $beforeMem = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory
 # 1. Purge Standby List & System File Cache
 [WinRamCleaner]::PurgeStandbyAndCache()
 
-# 2. Trim working sets for Game Hub and background applications (>20MB)
-$procs = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.WorkingSet64 -gt 20000000 }
-foreach ($p in $procs) {
+# 2. Exclude running game processes
+$excludedPids = @(${excludeList})
+
+# 3. Trim working sets for background apps > 25MB (excluding critical/game processes)
+$procs = Get-Process -ErrorAction SilentlyContinue | Where-Object {
+    $_.WorkingSet64 -gt 26214400 -and $excludedPids -notcontains $_.Id
+}
+
+foreach ($targetProc in $procs) {
     try {
-        [WinRamCleaner]::EmptyWorkingSet($p.Handle) | Out-Null
+        [WinRamCleaner]::EmptyWorkingSet($targetProc.Handle) | Out-Null
     } catch {}
 }
 
@@ -188,14 +209,15 @@ Write-Output "RESULT:$freedKb"
         ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
         { windowsHide: true },
         (error, stdout) => {
+          this.isCleaning = false;
           if (error) {
-            console.warn('RAM cleaner warning:', error.message);
+            logger.warn('Complete RAM cleaner warning:', error.message);
             // Fallback: at least trim Game Hub
             this.trimWorkingSet();
             resolve({
-              success: true,
-              freedBytes: 50 * 1024 * 1024,
-              message: 'RAM temizlendi: Game Hub bellek havuzu boşaltıldı.',
+              success: false,
+              freedBytes: 0,
+              message: 'Sistem belleği temizlenemedi (Yönetici yetkisi gerekebilir).',
             });
             return;
           }
@@ -238,9 +260,9 @@ Write-Output "RESULT:$freedKb"
       }
     }
 
-    // 2. RAM trimming if lowRamMode is not disabled
+    // 2. RAM trimming if lowRamMode is enabled
     if (settings.lowRamMode !== false) {
-      // Immediate trim
+      // Immediate trim of Game Hub
       this.trimWorkingSet();
 
       // Follow-up trim after 3 seconds to catch Chromium post-launch idle allocations

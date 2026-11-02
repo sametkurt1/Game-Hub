@@ -1,8 +1,13 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { logger } from '../logger';
 
 export class MetadataService {
   constructor(private coversDir: string) {}
+
+  public setCoversDir(dir: string) {
+    this.coversDir = dir;
+  }
 
   /**
    * Guess a clean game title from the executable path.
@@ -20,7 +25,6 @@ export class MetadataService {
     const lowerRaw = rawFileName.toLowerCase();
 
     if (genericNames.has(lowerRaw) || lowerRaw.length <= 2) {
-      // Walk up the parent folders until a non-generic folder is found
       let currentDir = path.dirname(exePath);
       for (let i = 0; i < 4; i++) {
         const folderName = path.basename(currentDir);
@@ -79,16 +83,16 @@ export class MetadataService {
       let tinyImage: string | null = null;
       let logoImage: string | null = null;
 
-      // 1. Try Steam Storefront search API
+      // 1. Steam Storefront search API
       try {
         const searchUrl = `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(query)}&l=turkish&cc=tr`;
         const res = await fetch(searchUrl, {
           headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) GameHub/1.0' },
-          signal: AbortSignal.timeout(6000),
+          signal: AbortSignal.timeout(5000),
         });
 
         if (res.ok) {
-          const data = (await res.json()) as any;
+          const data = (await res.json()) as { items?: Array<{ id: number; name?: string; tiny_image?: string }> };
           if (data?.items && data.items.length > 0) {
             const item = data.items[0];
             appId = item.id;
@@ -97,7 +101,7 @@ export class MetadataService {
           }
         }
       } catch (e) {
-        console.warn('Steam storefront search error:', e);
+        logger.warn('Steam storefront search error:', e);
       }
 
       // 2. If not found, try Steam Community search API
@@ -106,10 +110,10 @@ export class MetadataService {
           const commUrl = `https://steamcommunity.com/actions/SearchApps/${encodeURIComponent(query)}`;
           const commRes = await fetch(commUrl, {
             headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) GameHub/1.0' },
-            signal: AbortSignal.timeout(5000),
+            signal: AbortSignal.timeout(4000),
           });
           if (commRes.ok) {
-            const commData = (await commRes.json()) as any[];
+            const commData = (await commRes.json()) as Array<{ appid: string; name?: string; logo?: string }>;
             if (Array.isArray(commData) && commData.length > 0) {
               const item = commData[0];
               appId = parseInt(item.appid, 10);
@@ -118,7 +122,7 @@ export class MetadataService {
             }
           }
         } catch (e) {
-          console.warn('Steam community search error:', e);
+          logger.warn('Steam community search error:', e);
         }
       }
 
@@ -126,7 +130,7 @@ export class MetadataService {
         return null;
       }
 
-      // 3. Fetch detailed game metadata
+      // 3. Detailed game metadata
       let developer: string | undefined;
       let publisher: string | undefined;
       let releaseDate: string | undefined;
@@ -142,23 +146,36 @@ export class MetadataService {
           signal: AbortSignal.timeout(5000),
         });
         if (detailRes.ok) {
-          const detailData = (await detailRes.json()) as any;
-          if (detailData[appId]?.success && detailData[appId]?.data) {
-            const data = detailData[appId].data;
+          const detailData = (await detailRes.json()) as Record<string, {
+            success?: boolean;
+            data?: {
+              developers?: string[];
+              publishers?: string[];
+              release_date?: { date?: string };
+              genres?: Array<{ description: string }>;
+              short_description?: string;
+              header_image?: string;
+              capsule_image?: string;
+              capsule_imagev5?: string;
+            };
+          }>;
+          const appDetails = detailData[appId];
+          if (appDetails?.success && appDetails.data) {
+            const data = appDetails.data;
             developer = data.developers?.[0];
             publisher = data.publishers?.[0];
             releaseDate = data.release_date?.date;
-            genres = data.genres ? data.genres.map((g: any) => g.description) : [];
+            genres = data.genres ? data.genres.map((g) => g.description) : [];
             summary = data.short_description;
             headerImageFromDetails = data.header_image || null;
             capsuleImageFromDetails = data.capsule_image || data.capsule_imagev5 || null;
           }
         }
       } catch (e) {
-        console.warn('Steam details fetch error:', e);
+        logger.warn('Steam details fetch error:', e);
       }
 
-      // 4. Resolve the best available cover URL in order of preference
+      // 4. Resolve best cover URL in order of preference using parallel HEAD checks capped at 4s
       const candidates = [
         `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appId}/library_600x900_2x.jpg`,
         `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appId}/library_600x900.jpg`,
@@ -173,23 +190,29 @@ export class MetadataService {
 
       let resolvedCoverUrl: string | undefined;
 
-      for (const url of candidates) {
+      // Check candidates in parallel with 4s timeout
+      const headChecks = candidates.map(async (url) => {
         try {
           const check = await fetch(url, {
             method: 'HEAD',
             headers: { 'User-Agent': 'Mozilla/5.0 GameHub/1.0' },
-            signal: AbortSignal.timeout(2000),
+            signal: AbortSignal.timeout(4000),
           });
-          if (check.ok) {
-            resolvedCoverUrl = url;
-            break;
-          }
+          return check.ok ? url : null;
         } catch {
-          // continue checking next candidate
+          return null;
+        }
+      });
+
+      const results = await Promise.all(headChecks);
+      // Pick first matching candidate in order of preference
+      for (const res of results) {
+        if (res) {
+          resolvedCoverUrl = res;
+          break;
         }
       }
 
-      // Fallback to primary candidate if all HEAD checks timed out
       if (!resolvedCoverUrl && candidates.length > 0) {
         resolvedCoverUrl = candidates[0];
       }
@@ -205,13 +228,14 @@ export class MetadataService {
         steamAppId: appId,
       };
     } catch (err) {
-      console.warn('Metadata search failed or timed out:', err);
+      logger.warn('Metadata search failed or timed out:', err);
       return null;
     }
   }
 
   /**
    * Download a remote cover image and store it in the local covers directory.
+   * Returns relative path `covers/<filename>`.
    */
   public async downloadCover(gameId: string, imageUrl: string): Promise<string | null> {
     try {
@@ -221,31 +245,44 @@ export class MetadataService {
 
       const res = await fetch(imageUrl, {
         headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) GameHub/1.0' },
-        signal: AbortSignal.timeout(12000),
+        signal: AbortSignal.timeout(10000),
       });
 
       if (!res.ok) {
-        console.warn(`Cover download HTTP error ${res.status} for ${imageUrl}`);
+        logger.warn(`Cover download HTTP error ${res.status} for ${imageUrl}`);
+        return null;
+      }
+
+      const contentType = res.headers.get('content-type') || '';
+      if (contentType && !contentType.startsWith('image/') && !contentType.includes('octet-stream')) {
+        logger.warn(`Cover download rejected: non-image content-type ${contentType}`);
         return null;
       }
 
       const buffer = Buffer.from(await res.arrayBuffer());
-      if (buffer.length < 200) {
-        console.warn(`Cover downloaded buffer too small (${buffer.length} bytes)`);
+      if (buffer.length < 200 || buffer.length > 8 * 1024 * 1024) {
+        logger.warn(`Cover downloaded buffer size invalid (${buffer.length} bytes)`);
         return null;
       }
 
-      const destPath = path.join(this.coversDir, `${gameId}.jpg`);
+      let ext = '.jpg';
+      if (contentType.includes('png') || imageUrl.endsWith('.png')) ext = '.png';
+      else if (contentType.includes('webp') || imageUrl.endsWith('.webp')) ext = '.webp';
+
+      const fileName = `${gameId}_${Date.now()}${ext}`;
+      const destPath = path.join(this.coversDir, fileName);
       fs.writeFileSync(destPath, buffer);
-      return destPath;
+
+      return `covers/${fileName}`;
     } catch (err) {
-      console.error(`Failed to download cover for ${gameId}:`, err);
+      logger.error(`Failed to download cover for ${gameId}:`, err);
       return null;
     }
   }
 
   /**
    * Copy a user-selected local cover image to the covers cache.
+   * Returns relative path `covers/<filename>`.
    */
   public async copyCustomCover(gameId: string, sourcePath: string): Promise<string | null> {
     try {
@@ -256,12 +293,13 @@ export class MetadataService {
       }
 
       const ext = path.extname(sourcePath).toLowerCase() || '.jpg';
-      const destPath = path.join(this.coversDir, `${gameId}${ext}`);
+      const fileName = `${gameId}_${Date.now()}${ext}`;
+      const destPath = path.join(this.coversDir, fileName);
 
       fs.copyFileSync(sourcePath, destPath);
-      return destPath;
+      return `covers/${fileName}`;
     } catch (err) {
-      console.error(`Failed to copy custom cover for ${gameId}:`, err);
+      logger.error(`Failed to copy custom cover for ${gameId}:`, err);
       return null;
     }
   }

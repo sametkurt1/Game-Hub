@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Play, Star, AlertTriangle, Gamepad2, Clock, MoreVertical } from 'lucide-react';
 import { Game } from '../../types/game';
 import { formatPlayTime, getCoverImageUrl, getGradientForName } from '../utils/formatters';
@@ -19,16 +19,41 @@ export const GameCard: React.FC<GameCardProps> = ({
   onContextMenu,
 }) => {
   const [imgError, setImgError] = useState(false);
+  const clickTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
     setImgError(false);
   }, [game.coverPath]);
 
+  useEffect(() => {
+    return () => {
+      if (clickTimeoutRef.current) {
+        clearTimeout(clickTimeoutRef.current);
+      }
+    };
+  }, []);
+
   const coverUrl = !imgError ? getCoverImageUrl(game.coverPath) : null;
   const gradientClass = getGradientForName(game.name);
 
+  const handleClick = () => {
+    if (clickTimeoutRef.current) {
+      clearTimeout(clickTimeoutRef.current);
+      clickTimeoutRef.current = null;
+      return;
+    }
+    clickTimeoutRef.current = setTimeout(() => {
+      onSelect(game);
+      clickTimeoutRef.current = null;
+    }, 220);
+  };
+
   const handleDoubleClick = (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (clickTimeoutRef.current) {
+      clearTimeout(clickTimeoutRef.current);
+      clickTimeoutRef.current = null;
+    }
     onLaunch(game.id);
   };
 
@@ -49,7 +74,7 @@ export const GameCard: React.FC<GameCardProps> = ({
 
   return (
     <div
-      onClick={() => onSelect(game)}
+      onClick={handleClick}
       onDoubleClick={handleDoubleClick}
       onContextMenu={(e) => onContextMenu(e, game)}
       className="group relative flex flex-col bg-slate-900/80 hover:bg-slate-800/80 border border-slate-800/80 hover:border-violet-500/50 rounded-2xl overflow-hidden transition-all duration-300 transform hover:-translate-y-1.5 glow-card cursor-pointer select-none"
@@ -69,7 +94,6 @@ export const GameCard: React.FC<GameCardProps> = ({
           <div
             className={`w-full h-full bg-gradient-to-br ${gradientClass} flex flex-col items-center justify-center p-4 text-center relative overflow-hidden`}
           >
-            {/* Subtle background pattern */}
             <div className="absolute inset-0 opacity-10 bg-[radial-gradient(#fff_1px,transparent_1px)] [background-size:16px_16px]" />
             <Gamepad2 className="w-12 h-12 text-white/30 mb-2 transform group-hover:scale-110 transition-transform" />
             <span className="text-sm font-bold text-white/90 drop-shadow line-clamp-3 uppercase tracking-wider px-2">

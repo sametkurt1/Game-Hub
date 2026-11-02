@@ -22,22 +22,12 @@ export interface Game {
 }
 
 export interface AppSettings {
-  launchOnStartup: boolean;
   runInTray: boolean;
   autoDownloadCovers: boolean;
   autoFetchMetadata: boolean;
-  lowRamMode?: boolean; // Reduce RAM usage when a game starts
+  lowRamMode?: boolean; // Reduce working set when a game starts
   minimizeOnGameLaunch?: boolean; // Minimize window when game starts
   hideToTrayOnGameLaunch?: boolean; // Hide to tray when game starts
-  showFpsOverlay?: boolean; // Show in-game FPS and hardware HUD
-  fpsOverlayPosition?: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
-  fpsOverlayMode?: 'full' | 'compact';
-  // MangoHud metric visibility. The HUD layout is unchanged; these only decide
-  // which MangoHud metrics are rendered.
-  fpsOverlayShowFrametime?: boolean;
-  fpsOverlayShow1PercentLow?: boolean;
-  fpsOverlayShow01PercentLow?: boolean;
-  fpsOverlayShowMinMax?: boolean;
 }
 
 export type SortOption = 'dateAdded' | 'name' | 'lastPlayed' | 'playTime';
@@ -66,9 +56,6 @@ export interface CpuTelemetry {
   usagePercent: number;
   perCorePercent: number[];
   baseSpeedMhz: number;
-  boostSpeedMhz?: number;
-  tempC?: number | null;
-  powerW?: number | null;
 }
 
 export interface GpuTelemetry {
@@ -88,10 +75,6 @@ export interface MemoryTelemetry {
   usedBytes: number;
   availableBytes: number;
   usagePercent: number;
-  standbyBytes?: number;
-  committedPercent?: number;
-  committedBytes?: number;
-  commitLimitBytes?: number;
 }
 
 export interface DiskTelemetry {
@@ -102,44 +85,12 @@ export interface DiskTelemetry {
   usagePercent: number;
 }
 
-/**
- * FPS / Frame Time telemetry surfaced by the MangoHud-derived metrics layer.
- *
- * Measurement: src/main/services/fps/*
- * All values are derived from the same real present timing data; there is no
- * separate FPS counter and no separate frame-time source.
- */
-export interface FpsTelemetry {
-  /** MangoHud `sw_stats.fps`: windowed FPS over `fps_sampling_period` (500 ms). */
-  fps: number | null;
-  /** MangoHud HUD value: `1000 / fps` (ms). Guaranteed consistent with `fps`. */
-  frametimeMs: number | null;
-  /** MangoHud `fpsMetrics` "1%" metric (default). */
-  fps1PercentLow: number | null;
-  /** MangoHud `fpsMetrics` "0.1%" metric (default). */
-  fps01PercentLow?: number | null;
-  /** MangoHud `fpsMetrics` "AVG" metric: `1000 / mean(frametimes)`. */
-  fpsAvg?: number | null;
-  /** Duration of the most recent frame (ms). Instantaneous, not smoothed. */
-  frametimeLastMs?: number | null;
-  /** MangoHud `min_frametime` over the last 200 frames (ms). */
-  frametimeMinMs?: number | null;
-  /** MangoHud `max_frametime` over the last 200 frames (ms). */
-  frametimeMaxMs?: number | null;
-  /** MangoHud `sw_stats.n_frames`: presents observed since start/reset. */
-  frameCount?: number | null;
-  graphicsApi?: string | null;
-  appName: string | null;
-  isActive: boolean;
-}
-
 export interface SystemMetrics {
   timestamp: number;
   cpu: CpuTelemetry;
   gpu: GpuTelemetry | null;
   memory: MemoryTelemetry;
   disks: DiskTelemetry[];
-  fps: FpsTelemetry;
 }
 
 export interface GameHubAPI {
@@ -179,17 +130,12 @@ export interface GameHubAPI {
   // Settings & System
   getSettings: () => Promise<AppSettings>;
   updateSettings: (settings: Partial<AppSettings>) => Promise<AppSettings>;
-  createDesktopShortcut: () => Promise<{ success: boolean; message: string }>;
-  createStartMenuShortcut: () => Promise<{ success: boolean; message: string }>;
   openDataFolder: () => Promise<void>;
   trimMemory: () => Promise<{ success: boolean; message: string }>;
   cleanRamComplete: () => Promise<{ success: boolean; freedBytes: number; message: string }>;
   getSystemMetrics: () => Promise<SystemMetrics>;
-  toggleFpsOverlay: (show: boolean, position?: string, mode?: string) => Promise<boolean>;
-  applyFpsOverlaySettings: (settings: Partial<AppSettings>) => Promise<boolean>;
-  openSystemMonitorExternal: () => Promise<{ success: boolean; error?: string }>;
-  isElevated: () => Promise<boolean>;
-  relaunchAsAdmin: () => Promise<boolean>;
+  subscribeTelemetry: () => Promise<void>;
+  unsubscribeTelemetry: () => Promise<void>;
   
   // Events
   onGameRunningChanged: (callback: (data: { gameId: string; isRunning: boolean; playTime: number; lastPlayed?: string }) => void) => () => void;

@@ -1,13 +1,11 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Zap,
   HardDrive,
-  Gauge,
-  ExternalLink,
   RefreshCw,
-  Eye,
-  EyeOff,
   CheckCircle2,
+  Cpu,
+  Monitor,
 } from 'lucide-react';
 import { SystemMetrics } from '../../types/game';
 
@@ -24,9 +22,6 @@ const defaultMetrics: SystemMetrics = {
     usagePercent: 0,
     perCorePercent: [],
     baseSpeedMhz: 0,
-    boostSpeedMhz: 0,
-    tempC: null,
-    powerW: null,
   },
   gpu: null,
   memory: {
@@ -34,20 +29,10 @@ const defaultMetrics: SystemMetrics = {
     usedBytes: 0,
     availableBytes: 0,
     usagePercent: 0,
-    standbyBytes: 0,
-    committedPercent: 0,
   },
   disks: [],
-  fps: {
-    fps: null,
-    frametimeMs: null,
-    fps1PercentLow: null,
-    appName: null,
-    isActive: false,
-  },
 };
 
-// Name clean-up helpers matching System-Monitor
 const formatCpuName = (name?: string) => {
   if (!name) return 'İşlemci';
   return (
@@ -60,21 +45,21 @@ const formatCpuName = (name?: string) => {
 };
 
 const formatGpuName = (name?: string) => {
-  if (!name) return 'Ekran Kartı';
+  if (!name) return 'NVIDIA GPU';
   return (
     name
       .replace(/\s*Graphics/gi, '')
-      .trim() || 'Ekran Kartı'
+      .trim() || 'NVIDIA GPU'
   );
 };
 
-// Circular Ring Gauge Component matching System-Monitor
+// Circular Ring Gauge Component
 const CircularGauge: React.FC<{
   percent: number;
   strokeColor?: string;
   size?: number;
-}> = ({ percent, strokeColor = '#38bdf8', size = 102 }) => {
-  const radius = 40;
+}> = ({ percent, strokeColor = '#38bdf8', size = 100 }) => {
+  const radius = 38;
   const circumference = 2 * Math.PI * radius;
   const clamped = Math.min(100, Math.max(0, percent));
   const strokeDashoffset = circumference - (clamped / 100) * circumference;
@@ -82,7 +67,6 @@ const CircularGauge: React.FC<{
   return (
     <div className="relative flex items-center justify-center shrink-0" style={{ width: size, height: size }}>
       <svg className="w-full h-full -rotate-90 transform" viewBox="0 0 96 96">
-        {/* Background Track */}
         <circle
           cx="48"
           cy="48"
@@ -91,7 +75,6 @@ const CircularGauge: React.FC<{
           stroke="#172033"
           strokeWidth="6"
         />
-        {/* Value Arc */}
         <circle
           cx="48"
           cy="48"
@@ -102,10 +85,9 @@ const CircularGauge: React.FC<{
           strokeLinecap="round"
           strokeDasharray={circumference}
           strokeDashoffset={strokeDashoffset}
-          className="transition-all duration-700 ease-out"
+          className="transition-all duration-500 ease-out"
         />
       </svg>
-      {/* Value Display */}
       <div className="absolute inset-0 flex items-center justify-center pointer-events-none select-none">
         <span className="text-2xl font-black text-white font-mono tracking-tight drop-shadow-md">
           {clamped}<span className="text-base font-normal text-slate-300 ml-0.5">%</span>
@@ -121,7 +103,7 @@ const SparklineWave: React.FC<{
   color?: string;
   height?: number;
 }> = ({ history, color = '#38bdf8', height = 24 }) => {
-  const points = history.length >= 2 ? history : [9, 10, 8, 11, 9, 8, 10, 9];
+  const points = history.length >= 2 ? history : [0, 0];
   const max = Math.max(100, ...points);
   const min = 0;
   const range = max - min || 1;
@@ -133,7 +115,7 @@ const SparklineWave: React.FC<{
     return `${x},${y}`;
   });
 
-  const lastPoint = coords[coords.length - 1].split(',');
+  const lastPoint = coords[coords.length - 1]?.split(',');
   const pathD = coords.reduce((acc, curr, idx) => {
     return idx === 0 ? `M ${curr}` : `${acc} L ${curr}`;
   }, '');
@@ -168,18 +150,18 @@ export const SystemDashboard: React.FC<SystemDashboardProps> = ({ onNotify }) =>
   const [metrics, setMetrics] = useState<SystemMetrics>(defaultMetrics);
   const [isCleaningRam, setIsCleaningRam] = useState(false);
   const [cleanMessage, setCleanMessage] = useState<string | null>(null);
-  const [overlayPreview, setOverlayPreview] = useState(false);
 
-  // Sparkline history buffers
   const [cpuHistory, setCpuHistory] = useState<number[]>([]);
   const [gpuHistory, setGpuHistory] = useState<number[]>([]);
   const [memHistory, setMemHistory] = useState<number[]>([]);
 
   const historyLength = 16;
 
-  // Listen to system telemetry
   useEffect(() => {
     let mounted = true;
+
+    // Subscribe to telemetry updates on mount
+    window.gameHub?.subscribeTelemetry?.();
 
     if (window.gameHub?.getSystemMetrics) {
       window.gameHub
@@ -223,6 +205,8 @@ export const SystemDashboard: React.FC<SystemDashboardProps> = ({ onNotify }) =>
 
     return () => {
       mounted = false;
+      // Unsubscribe when leaving dashboard
+      window.gameHub?.unsubscribeTelemetry?.();
       if (typeof unsubscribe === 'function') unsubscribe();
       if (typeof unsubRam === 'function') unsubRam();
     };
@@ -250,38 +234,21 @@ export const SystemDashboard: React.FC<SystemDashboardProps> = ({ onNotify }) =>
     }
   };
 
-  const handleToggleOverlayPreview = async () => {
-    const nextState = !overlayPreview;
-    setOverlayPreview(nextState);
-    if (window.gameHub?.toggleFpsOverlay) {
-      await window.gameHub.toggleFpsOverlay(nextState);
-    }
-  };
-
-  const handleOpenSystemMonitor = async () => {
-    if (window.gameHub?.openSystemMonitorExternal) {
-      await window.gameHub.openSystemMonitorExternal();
-      if (onNotify) onNotify('System-Monitor uygulaması başlatıldı.');
-    }
-  };
-
   const cpu = metrics?.cpu || defaultMetrics.cpu;
-  const gpu = metrics?.gpu || defaultMetrics.gpu;
+  const gpu = metrics?.gpu;
   const mem = metrics?.memory || defaultMetrics.memory;
   const disks = metrics?.disks || [];
 
-  // Memory calculations
   const totalRamGb = mem.totalBytes ? Math.round(mem.totalBytes / (1024 * 1024 * 1024)) : 0;
   const usedRamGb = mem.usedBytes ? (mem.usedBytes / (1024 * 1024 * 1024)).toFixed(1) : '--';
   const availRamGb = mem.availableBytes ? (mem.availableBytes / (1024 * 1024 * 1024)).toFixed(1) : '--';
-  const standbyGb = mem.standbyBytes ? (mem.standbyBytes / (1024 * 1024 * 1024)).toFixed(1) : '--';
-  const committedPct = mem.committedPercent ?? '--';
 
-  // VRAM calculation
   const vramPct =
     gpu && gpu.memoryTotalMb && gpu.memoryUsedMb
       ? Math.round((gpu.memoryUsedMb / gpu.memoryTotalMb) * 100)
       : 0;
+  const vramUsedGb = gpu?.memoryUsedMb ? (gpu.memoryUsedMb / 1024).toFixed(1) : '--';
+  const vramTotalGb = gpu?.memoryTotalMb ? (gpu.memoryTotalMb / 1024).toFixed(1) : '--';
 
   return (
     <div className="w-full px-6 py-6 space-y-6 max-w-7xl mx-auto pb-16">
@@ -293,16 +260,15 @@ export const SystemDashboard: React.FC<SystemDashboardProps> = ({ onNotify }) =>
               <Zap className="w-5 h-5 text-cyan-400" />
             </div>
             <h2 className="text-xl font-bold text-white tracking-wide">
-              Sistem Monitörü & Donanım Telemetrisi
+              Sistem Monitörü &amp; Donanım Telemetrisi
             </h2>
           </div>
           <p className="text-xs text-slate-400 max-w-2xl">
-            İşlemci, ekran kartı ve Windows Standby bellek telemetrisi. Çift monitör destekli şeffaf FPS göstergesi ve tek tıkla RAM optimizasyonu.
+            Gerçek zamanlı işlemci, ekran kartı ve bellek kullanımı. Tek tıkla RAM optimizasyonu.
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 flex-wrap">
-          {/* Standby RAM Purge Button */}
+        <div className="flex items-center gap-2.5">
           <button
             onClick={handleCleanRam}
             disabled={isCleaningRam}
@@ -315,29 +281,6 @@ export const SystemDashboard: React.FC<SystemDashboardProps> = ({ onNotify }) =>
             <RefreshCw className={`w-3.5 h-3.5 ${isCleaningRam ? 'animate-spin' : ''}`} />
             <span>{isCleaningRam ? 'RAM Temizleniyor...' : "RAM'i Temizle ⚡"}</span>
           </button>
-
-          {/* OSD Preview Toggle */}
-          <button
-            onClick={handleToggleOverlayPreview}
-            className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-xl border transition-all active:scale-95 cursor-pointer ${
-              overlayPreview
-                ? 'bg-violet-600 text-white border-violet-500 shadow-lg shadow-violet-600/25'
-                : 'bg-slate-800/80 hover:bg-slate-700/80 text-slate-200 border-slate-700/60'
-            }`}
-          >
-            {overlayPreview ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-            <span>{overlayPreview ? 'HUD Kapat' : 'FPS HUD Önizle'}</span>
-          </button>
-
-          {/* Launch External System-Monitor */}
-          <button
-            onClick={handleOpenSystemMonitor}
-            title="Harici System-Monitor masaüstü uygulamasını aç"
-            className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-xl bg-slate-800/80 hover:bg-slate-700/80 text-cyan-300 hover:text-cyan-200 border border-cyan-500/30 transition-all active:scale-95 cursor-pointer"
-          >
-            <ExternalLink className="w-3.5 h-3.5 text-cyan-400" />
-            <span>System-Monitor'ı Aç</span>
-          </button>
         </div>
       </div>
 
@@ -349,26 +292,23 @@ export const SystemDashboard: React.FC<SystemDashboardProps> = ({ onNotify }) =>
         </div>
       )}
 
-      {/* 3 Core System Cards matching user's System-Monitor screenshot */}
+      {/* 3 Core System Cards: CPU, GPU (NVIDIA), MEMORY */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         {/* CARD 1: CPU */}
         <div className="bg-[#0b0f17] border border-slate-800/90 rounded-2xl p-4 sm:p-5 flex flex-col justify-between space-y-4 shadow-xl hover:border-slate-700 transition-all overflow-hidden">
-          {/* Header */}
           <div className="flex items-center justify-between">
-            <span className="px-2.5 py-0.5 rounded-md text-xs font-black tracking-wider uppercase text-[#38bdf8] bg-sky-950/40 border border-sky-500/20">
-              CPU
+            <span className="px-2.5 py-0.5 rounded-md text-xs font-black tracking-wider uppercase text-[#38bdf8] bg-sky-950/40 border border-sky-500/20 flex items-center gap-1.5">
+              <Cpu className="w-3.5 h-3.5" />
+              <span>CPU</span>
             </span>
             <span className="px-2 py-0.5 rounded text-[11px] font-semibold text-slate-400 bg-slate-900 border border-slate-800 font-mono">
               {cpu.physicalCores ? `${cpu.physicalCores}C / ${cpu.logicalCores}T` : '--'}
             </span>
           </div>
 
-          {/* Middle Body: Circular Gauge + Clean Stats Column */}
           <div className="flex items-center gap-3 py-1 min-w-0">
-            {/* Left Ring Gauge */}
             <CircularGauge percent={cpu.usagePercent} strokeColor="#38bdf8" />
 
-            {/* Right Spec Rows */}
             <div className="flex-1 min-w-0 space-y-1.5 text-xs">
               <div
                 className="font-bold text-white text-[13px] truncate tracking-wide mb-1"
@@ -378,114 +318,106 @@ export const SystemDashboard: React.FC<SystemDashboardProps> = ({ onNotify }) =>
               </div>
 
               <div className="flex justify-between items-center text-slate-400 gap-1.5">
-                <span className="truncate pr-1 text-slate-400">Frequency</span>
+                <span className="truncate pr-1">Frekans</span>
                 <span className="font-bold text-white font-mono shrink-0 whitespace-nowrap">
                   {cpu.baseSpeedMhz ? `${(cpu.baseSpeedMhz / 1000).toFixed(2)} GHz` : '--'}
                 </span>
               </div>
 
               <div className="flex justify-between items-center text-slate-400 gap-1.5">
-                <span className="truncate pr-1 text-slate-400">Max / Boost</span>
+                <span className="truncate pr-1">Çekirdekler</span>
                 <span className="font-bold text-white font-mono shrink-0 whitespace-nowrap">
-                  {cpu.boostSpeedMhz ? `${(cpu.boostSpeedMhz / 1000).toFixed(2)} GHz` : '--'}
+                  {cpu.physicalCores || '--'} Fiziksel
                 </span>
               </div>
 
               <div className="flex justify-between items-center text-slate-400 gap-1.5">
-                <span className="truncate text-slate-400">Temperature</span>
-                <span className="font-bold font-mono shrink-0 whitespace-nowrap text-white">
-                  {cpu.tempC !== null && cpu.tempC !== undefined ? `${cpu.tempC} °C` : '--'}
-                </span>
-              </div>
-
-              <div className="flex justify-between items-center text-slate-400 gap-1.5">
-                <span className="truncate text-slate-400">Power</span>
+                <span className="truncate pr-1">İş Parçacıkları</span>
                 <span className="font-bold text-white font-mono shrink-0 whitespace-nowrap">
-                  {cpu.powerW ? `${cpu.powerW} W` : '--'}
+                  {cpu.logicalCores || '--'} Mantıksal
                 </span>
               </div>
             </div>
           </div>
 
-          {/* Bottom Live Sparkline */}
           <SparklineWave history={cpuHistory} color="#38bdf8" />
         </div>
 
-        {/* CARD 2: GPU */}
+        {/* CARD 2: GPU (NVIDIA) */}
         <div className="bg-[#0b0f17] border border-slate-800/90 rounded-2xl p-4 sm:p-5 flex flex-col justify-between space-y-4 shadow-xl hover:border-slate-700 transition-all overflow-hidden">
-          {/* Header */}
           <div className="flex items-center justify-between">
-            <span className="px-2.5 py-0.5 rounded-md text-xs font-black tracking-wider uppercase text-[#c084fc] bg-purple-950/40 border border-purple-500/20">
-              GPU
+            <span className="px-2.5 py-0.5 rounded-md text-xs font-black tracking-wider uppercase text-[#c084fc] bg-purple-950/40 border border-purple-500/20 flex items-center gap-1.5">
+              <Monitor className="w-3.5 h-3.5" />
+              <span>GPU (NVIDIA)</span>
             </span>
             <span className="px-2 py-0.5 rounded text-[11px] font-semibold text-slate-400 bg-slate-900 border border-slate-800 font-mono">
-              {gpu?.driverVersion ? `driver ${gpu.driverVersion}` : '--'}
+              {gpu?.driverVersion ? `v${gpu.driverVersion}` : '--'}
             </span>
           </div>
 
-          {/* Middle Body: Circular Gauge + Clean Stats Column */}
-          <div className="flex items-center gap-3 py-1 min-w-0">
-            {/* Left Ring Gauge */}
-            <CircularGauge percent={gpu?.usagePercent || 0} strokeColor="#38bdf8" />
+          {gpu ? (
+            <div className="flex items-center gap-3 py-1 min-w-0">
+              <CircularGauge percent={gpu.usagePercent} strokeColor="#c084fc" />
 
-            {/* Right Spec Rows */}
-            <div className="flex-1 min-w-0 space-y-1.5 text-xs">
-              <div
-                className="font-bold text-white text-[13px] truncate tracking-wide mb-1"
-                title={gpu?.name || 'Ekran Kartı'}
-              >
-                {formatGpuName(gpu?.name)}
-              </div>
+              <div className="flex-1 min-w-0 space-y-1.5 text-xs">
+                <div
+                  className="font-bold text-white text-[13px] truncate tracking-wide mb-1"
+                  title={gpu.name}
+                >
+                  {formatGpuName(gpu.name)}
+                </div>
 
-              <div className="flex justify-between items-center text-slate-400 gap-1.5">
-                <span className="truncate text-slate-400">Temperature</span>
-                <span className="font-bold text-white font-mono shrink-0 whitespace-nowrap">
-                  {gpu?.tempC ? `${gpu.tempC} °C` : '--'}
-                </span>
-              </div>
+                <div className="flex justify-between items-center text-slate-400 gap-1.5">
+                  <span className="truncate">Sıcaklık</span>
+                  <span className="font-bold text-white font-mono shrink-0 whitespace-nowrap">
+                    {gpu.tempC ? `${gpu.tempC} °C` : '--'}
+                  </span>
+                </div>
 
-              <div className="flex justify-between items-center text-slate-400 gap-1.5">
-                <span className="truncate pr-1 text-slate-400">Power</span>
-                <span className="font-bold text-white font-mono shrink-0 whitespace-nowrap">
-                  {gpu?.powerW ? `${gpu.powerW} W` : '--'}
-                </span>
-              </div>
+                <div className="flex justify-between items-center text-slate-400 gap-1.5">
+                  <span className="truncate">Güç</span>
+                  <span className="font-bold text-white font-mono shrink-0 whitespace-nowrap">
+                    {gpu.powerW ? `${gpu.powerW} W` : '--'}
+                  </span>
+                </div>
 
-              <div className="flex justify-between items-center text-slate-400 gap-1.5">
-                <span className="truncate pr-1 text-slate-400">Core Clock</span>
-                <span className="font-bold text-white font-mono shrink-0 whitespace-nowrap">
-                  {gpu?.coreClockMhz ? `${gpu.coreClockMhz} MHz` : '--'}
-                </span>
-              </div>
+                <div className="flex justify-between items-center text-slate-400 gap-1.5">
+                  <span className="truncate">Saat Hızı</span>
+                  <span className="font-bold text-white font-mono shrink-0 whitespace-nowrap">
+                    {gpu.coreClockMhz ? `${gpu.coreClockMhz} MHz` : '--'}
+                  </span>
+                </div>
 
-              <div className="flex justify-between items-center text-slate-400 gap-1.5">
-                <span className="truncate pr-1 text-slate-400">Mem Clock</span>
-                <span className="font-bold text-white font-mono shrink-0 whitespace-nowrap">
-                  {gpu?.memClockMhz ? `${gpu.memClockMhz} MHz` : '--'}
-                </span>
+                <div className="flex justify-between items-center text-slate-400 gap-1.5">
+                  <span className="truncate">Bellek Hızı</span>
+                  <span className="font-bold text-white font-mono shrink-0 whitespace-nowrap">
+                    {gpu.memClockMhz ? `${gpu.memClockMhz} MHz` : '--'}
+                  </span>
+                </div>
               </div>
             </div>
-          </div>
+          ) : (
+            <div className="py-8 text-center text-xs text-slate-500">
+              NVIDIA GPU veya nvidia-smi bulunamadı.
+            </div>
+          )}
 
-          {/* Bottom Live Sparkline */}
-          <SparklineWave history={gpuHistory} color="#38bdf8" />
+          <SparklineWave history={gpuHistory} color="#c084fc" />
         </div>
 
         {/* CARD 3: MEMORY */}
         <div className="bg-[#0b0f17] border border-slate-800/90 rounded-2xl p-4 sm:p-5 flex flex-col justify-between space-y-4 shadow-xl hover:border-slate-700 transition-all overflow-hidden">
-          {/* Header */}
           <div className="flex items-center justify-between">
             <span className="px-2.5 py-0.5 rounded-md text-xs font-black tracking-wider uppercase text-[#34d399] bg-emerald-950/40 border border-emerald-500/20">
-              MEMORY
+              BELLEK
             </span>
             <span className="px-2 py-0.5 rounded text-[11px] font-semibold text-slate-400 bg-slate-900 border border-slate-800 font-mono">
-              {totalRamGb} GB
+              {totalRamGb} GB Toplam
             </span>
           </div>
 
-          {/* Middle Body: Progress Bars + Memory Stats + Clean Standby Button */}
-          <div className="space-y-2.5 py-1 text-xs">
-            {/* Horizontal RAM Bar */}
+          <div className="space-y-3 py-1 text-xs">
+            {/* RAM Bar */}
             <div className="flex items-center gap-3">
               <span className="w-10 text-slate-400 font-semibold">RAM</span>
               <div className="flex-1 h-2 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
@@ -494,54 +426,43 @@ export const SystemDashboard: React.FC<SystemDashboardProps> = ({ onNotify }) =>
                   style={{ width: `${Math.min(100, Math.max(3, mem.usagePercent))}%` }}
                 />
               </div>
-              <span className="w-9 text-right font-bold text-white font-mono shrink-0">{mem.usagePercent}%</span>
+              <span className="w-10 text-right font-bold text-white font-mono shrink-0">{mem.usagePercent}%</span>
             </div>
 
-            {/* Horizontal VRAM Bar */}
-            <div className="flex items-center gap-3">
-              <span className="w-10 text-slate-400 font-semibold">VRAM</span>
-              <div className="flex-1 h-2 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
-                <div
-                  className="h-full bg-gradient-to-r from-sky-500 to-cyan-400 rounded-full transition-all duration-500"
-                  style={{ width: `${Math.min(100, Math.max(2, vramPct))}%` }}
-                />
+            {/* VRAM Bar */}
+            {gpu && (
+              <div className="flex items-center gap-3">
+                <span className="w-10 text-slate-400 font-semibold">VRAM</span>
+                <div className="flex-1 h-2 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+                  <div
+                    className="h-full bg-gradient-to-r from-purple-500 to-pink-500 rounded-full transition-all duration-500"
+                    style={{ width: `${Math.min(100, Math.max(2, vramPct))}%` }}
+                  />
+                </div>
+                <span className="w-10 text-right font-bold text-white font-mono shrink-0">{vramPct}%</span>
               </div>
-              <span className="w-9 text-right font-bold text-white font-mono shrink-0">{vramPct}%</span>
-            </div>
+            )}
 
             {/* Stats Rows */}
-            <div className="pt-1 space-y-1">
+            <div className="pt-1 space-y-1.5">
               <div className="flex justify-between items-center text-slate-400 gap-1.5">
-                <span className="text-slate-400">Used</span>
+                <span>Kullanılan RAM</span>
                 <span className="font-bold text-white font-mono shrink-0 whitespace-nowrap">{usedRamGb} GB</span>
               </div>
               <div className="flex justify-between items-center text-slate-400 gap-1.5">
-                <span className="text-slate-400">Available</span>
+                <span>Kullanılabilir RAM</span>
                 <span className="font-bold text-white font-mono shrink-0 whitespace-nowrap">{availRamGb} GB</span>
               </div>
-              <div className="flex justify-between items-center text-slate-400 gap-1.5">
-                <span className="text-slate-400">Committed</span>
-                <span className="font-bold text-white font-mono shrink-0 whitespace-nowrap">{committedPct}%</span>
-              </div>
-              <div className="flex justify-between items-center text-slate-400 gap-1.5">
-                <span className="text-slate-400">Standby Cache</span>
-                <span className="font-bold text-white font-mono shrink-0 whitespace-nowrap">{standbyGb} GB</span>
-              </div>
+              {gpu && (
+                <div className="flex justify-between items-center text-slate-400 gap-1.5">
+                  <span>Kullanılan VRAM</span>
+                  <span className="font-bold text-white font-mono shrink-0 whitespace-nowrap">{vramUsedGb} / {vramTotalGb} GB</span>
+                </div>
+              )}
             </div>
-
-            {/* Standby Clean Button matching System-Monitor */}
-            <button
-              onClick={handleCleanRam}
-              disabled={isCleaningRam}
-              className="w-full py-2 px-3 mt-1 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-emerald-500/30 text-emerald-400 hover:text-emerald-300 font-bold text-xs flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer disabled:opacity-50 shadow-sm"
-            >
-              <Zap className={`w-3.5 h-3.5 text-amber-400 ${isCleaningRam ? 'animate-spin' : ''}`} />
-              <span>{isCleaningRam ? 'Temizleniyor...' : `Clean Standby (~${standbyGb} GB)`}</span>
-            </button>
           </div>
 
-          {/* Bottom Live Sparkline */}
-          <SparklineWave history={memHistory} color="#38bdf8" />
+          <SparklineWave history={memHistory} color="#34d399" />
         </div>
       </div>
 
@@ -549,7 +470,7 @@ export const SystemDashboard: React.FC<SystemDashboardProps> = ({ onNotify }) =>
       <div className="space-y-3 pt-2">
         <h3 className="text-sm font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2">
           <HardDrive className="w-4 h-4 text-slate-400" />
-          <span>Sürücüler & Depolama</span>
+          <span>Sürücüler &amp; Depolama</span>
         </h3>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -566,7 +487,7 @@ export const SystemDashboard: React.FC<SystemDashboardProps> = ({ onNotify }) =>
                     </div>
                     <div>
                       <div className="text-xs font-semibold text-slate-200">
-                        {d.drive.startsWith('C') ? 'Sistem Sürücüsü (NVMe)' : 'Oyun & Depolama'}
+                        {d.drive.startsWith('C') ? 'Sistem Sürücüsü' : 'Depolama Sürücüsü'}
                       </div>
                       <div className="text-[11px] text-slate-400 font-mono">
                         {d.freeGb} GB boş / {d.totalGb} GB

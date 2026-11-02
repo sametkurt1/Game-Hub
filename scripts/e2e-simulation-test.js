@@ -1,9 +1,14 @@
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
+
+// Set isolated data dir for simulation test
+const tempTestDataDir = path.join(os.tmpdir(), `gamehub-e2e-${Date.now()}`);
+process.env.GAMEHUB_DATA_DIR = tempTestDataDir;
+
 const { DatabaseService } = require('../dist-electron/main/services/database.service');
 const { MetadataService } = require('../dist-electron/main/services/metadata.service');
 const { ProcessService } = require('../dist-electron/main/services/process.service');
-const { ShortcutService } = require('../dist-electron/main/services/shortcut.service');
 
 async function runE2ETest() {
   console.log('====================================================');
@@ -14,8 +19,7 @@ async function runE2ETest() {
   const testGameDir = path.join(__dirname, 'mock_games', 'Palworld');
   fs.mkdirSync(testGameDir, { recursive: true });
   const testExePath = path.join(testGameDir, 'Palworld.exe');
-  
-  // Copy windows notepad or ping as mock executable
+
   const systemExe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'timeout.exe');
   if (fs.existsSync(systemExe)) {
     fs.copyFileSync(systemExe, testExePath);
@@ -24,11 +28,10 @@ async function runE2ETest() {
   }
   console.log(`[Step 1] Created mock game executable at: ${testExePath}`);
 
-  // 2. Initialize Services
+  // 2. Initialize Services with isolated data directory
   const db = new DatabaseService();
   const metadata = new MetadataService(db.getCoversDir());
   const processService = new ProcessService(db);
-  const shortcutService = new ShortcutService();
   console.log(`[Step 2] Services initialized.`);
   console.log(`         Data Dir: ${db.getDataDir()}`);
   console.log(`         Covers Dir: ${db.getCoversDir()}`);
@@ -50,14 +53,15 @@ async function runE2ETest() {
 
   // 5. Download Cover to Local Cache
   const gameId = `test_game_${Date.now()}`;
-  let localCoverPath = null;
+  let relativeCoverPath = null;
   if (meta?.coverUrl) {
-    localCoverPath = await metadata.downloadCover(gameId, meta.coverUrl);
-    console.log(`[Step 5] Downloaded cover to local cache: ${localCoverPath}`);
-    if (localCoverPath && fs.existsSync(localCoverPath)) {
-      console.log(`         ✓ Verified local cover exists on disk (${fs.statSync(localCoverPath).size} bytes)`);
-    } else {
-      console.warn('         Cover file was not downloaded');
+    relativeCoverPath = await metadata.downloadCover(gameId, meta.coverUrl);
+    console.log(`[Step 5] Downloaded cover to relative cache: ${relativeCoverPath}`);
+    if (relativeCoverPath) {
+      const fullCoverPath = path.join(db.getDataDir(), relativeCoverPath);
+      if (fs.existsSync(fullCoverPath)) {
+        console.log(`         ✓ Verified relative cover exists on disk (${fs.statSync(fullCoverPath).size} bytes)`);
+      }
     }
   }
 
@@ -66,7 +70,7 @@ async function runE2ETest() {
     id: gameId,
     name: guessedName,
     exePath: testExePath,
-    coverPath: localCoverPath,
+    coverPath: relativeCoverPath,
     favorite: true,
     dateAdded: new Date().toISOString(),
     lastPlayed: null,
@@ -91,8 +95,7 @@ async function runE2ETest() {
   }
   console.log(`         Is Running Now: ${processService.isGameRunning(gameId)}`);
 
-  // Wait 4 seconds for running process
-  console.log('         Simulating 4 seconds of gameplay...');
+  console.log('         Waiting 4 seconds for process monitor...');
   await new Promise((r) => setTimeout(r, 4500));
 
   // 8. Verify Process Service Detected Game Exit & Updated Playtime
@@ -113,35 +116,16 @@ async function runE2ETest() {
   console.log(`         ✓ Game persisted across restart: "${reloadedGame.name}"`);
   console.log(`         ✓ Playtime persisted: ${reloadedGame.playTime}s`);
   console.log(`         ✓ Cover path persisted: ${reloadedGame.coverPath}`);
-  if (reloadedGame.coverPath && fs.existsSync(reloadedGame.coverPath)) {
-    console.log(`         ✓ Offline cached cover file verified on disk.`);
-  }
 
-  // 10. Shortcut Creation
-  console.log(`[Step 10] Testing Desktop Shortcut creation...`);
-  const iconPath = path.join(__dirname, '..', 'assets', 'icon.ico');
-  const shortcutResult = await shortcutService.createDesktopShortcut(iconPath);
-  console.log(`          Shortcut Result:`, shortcutResult);
-
-  const desktopDir = path.join(process.env.USERPROFILE || '', 'Desktop');
-  const lnkPath = path.join(desktopDir, 'Game Hub.lnk');
-  if (fs.existsSync(lnkPath)) {
-    console.log(`          ✓ "Game Hub.lnk" found on Desktop at: ${lnkPath}`);
-  } else {
-    console.log(`          Shortcut path checked: ${lnkPath}`);
-  }
-
-  // Clean up mock game, test database entry & created shortcut
-  db.deleteGame(gameId);
+  // Clean up
+  freshDb.deleteGame(gameId);
   try {
     fs.rmSync(path.join(__dirname, 'mock_games'), { recursive: true, force: true });
-    if (fs.existsSync(lnkPath)) {
-      fs.unlinkSync(lnkPath);
-    }
+    fs.rmSync(tempTestDataDir, { recursive: true, force: true });
   } catch {}
 
   console.log('\n====================================================');
-  console.log('✅ ALL 10 STEPS OF THE END-TO-END SCENARIO PASSED!');
+  console.log('✅ ALL E2E SCENARIO STEPS PASSED!');
   console.log('====================================================');
 }
 

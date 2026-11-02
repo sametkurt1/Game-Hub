@@ -1,28 +1,23 @@
-import { ipcMain, dialog, shell, BrowserWindow, app } from 'electron';
+import { ipcMain, dialog, shell, BrowserWindow } from 'electron';
 import * as path from 'path';
 import * as fs from 'fs';
 import { DatabaseService } from '../services/database.service';
 import { MetadataService } from '../services/metadata.service';
 import { ProcessService } from '../services/process.service';
-import { ShortcutService } from '../services/shortcut.service';
 import { MemoryService } from '../services/memory.service';
 import { ScannerService } from '../services/scanner.service';
 import { TelemetryService } from '../services/telemetry.service';
-import { FpsService } from '../services/fps.service';
-import { isElevated, relaunchElevated } from '../services/elevation.service';
-import { Game, AppSettings } from '../../types/game';
+import { Game, AppSettings, GameMetadata } from '../../types/game';
+import { logger } from '../logger';
 
 export function registerIpcHandlers(
   getMainWindow: () => BrowserWindow | null,
   dbService: DatabaseService,
   metadataService: MetadataService,
   processService: ProcessService,
-  shortcutService: ShortcutService,
   memoryService: MemoryService,
   scannerService: ScannerService,
-  telemetryService: TelemetryService,
-  fpsService: FpsService,
-  iconPath?: string
+  telemetryService: TelemetryService
 ) {
   // --- Games ---
   ipcMain.handle('games:get', async () => {
@@ -41,40 +36,42 @@ export function registerIpcHandlers(
         name: string;
         exePath: string;
         coverPath?: string | null;
-        metadata?: any;
+        metadata?: GameMetadata;
       }
     ) => {
       const id = `game_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
       let finalCoverPath: string | null = null;
+      const settings = dbService.getSettings();
 
-      // If a cover URL was provided and it's a web URL, download it locally
-      if (payload.coverPath && payload.coverPath.startsWith('http')) {
-        const downloaded = await metadataService.downloadCover(id, payload.coverPath);
-        finalCoverPath = downloaded || payload.coverPath;
-      } else if (payload.coverPath && fs.existsSync(payload.coverPath)) {
-        // If it's a local file path, copy it to covers folder
-        const copied = await metadataService.copyCustomCover(id, payload.coverPath);
-        finalCoverPath = copied || payload.coverPath;
-      } else if (!payload.coverPath && payload.name) {
-        // Auto-search and auto-download cover if not provided
+      // If user provided a specific cover (local or remote URL)
+      if (payload.coverPath) {
+        if (payload.coverPath.startsWith('http')) {
+          const downloaded = await metadataService.downloadCover(id, payload.coverPath);
+          finalCoverPath = downloaded || payload.coverPath;
+        } else if (fs.existsSync(payload.coverPath)) {
+          const copied = await metadataService.copyCustomCover(id, payload.coverPath);
+          finalCoverPath = copied || payload.coverPath;
+        }
+      } else if (payload.coverPath === undefined && settings.autoDownloadCovers && payload.name) {
+        // Only auto-download cover if coverPath was undefined (not explicitly null)
         try {
           const autoMeta = await metadataService.searchGameMetadata(payload.name.trim());
           if (autoMeta?.coverUrl) {
             const downloaded = await metadataService.downloadCover(id, autoMeta.coverUrl);
             finalCoverPath = downloaded || autoMeta.coverUrl;
-            if (!payload.metadata) {
-              payload.metadata = {
-                developer: autoMeta.developer,
-                publisher: autoMeta.publisher,
-                releaseDate: autoMeta.releaseDate,
-                genres: autoMeta.genres,
-                summary: autoMeta.summary,
-                steamAppId: autoMeta.steamAppId,
-              };
-            }
+          }
+          if (!payload.metadata && settings.autoFetchMetadata && autoMeta) {
+            payload.metadata = {
+              developer: autoMeta.developer,
+              publisher: autoMeta.publisher,
+              releaseDate: autoMeta.releaseDate,
+              genres: autoMeta.genres,
+              summary: autoMeta.summary,
+              steamAppId: autoMeta.steamAppId,
+            };
           }
         } catch (e) {
-          console.warn('Auto cover search in games:add failed:', e);
+          logger.warn('Auto cover search in games:add failed:', e);
         }
       }
 
@@ -228,19 +225,19 @@ export function registerIpcHandlers(
   });
 
   ipcMain.handle('metadata:download-cover', async (_event, gameId: string, imageUrl: string) => {
-    const localPath = await metadataService.downloadCover(gameId, imageUrl);
-    if (localPath) {
-      dbService.updateGame(gameId, { coverPath: localPath });
+    const relativePath = await metadataService.downloadCover(gameId, imageUrl);
+    if (relativePath) {
+      dbService.updateGame(gameId, { coverPath: relativePath });
     }
-    return localPath;
+    return relativePath;
   });
 
   ipcMain.handle('metadata:set-custom-cover', async (_event, gameId: string, imageSourcePath: string) => {
-    const localPath = await metadataService.copyCustomCover(gameId, imageSourcePath);
-    if (localPath) {
-      dbService.updateGame(gameId, { coverPath: localPath });
+    const relativePath = await metadataService.copyCustomCover(gameId, imageSourcePath);
+    if (relativePath) {
+      dbService.updateGame(gameId, { coverPath: relativePath });
     }
-    return localPath;
+    return relativePath;
   });
 
   // --- Settings & System ---
@@ -249,26 +246,7 @@ export function registerIpcHandlers(
   });
 
   ipcMain.handle('settings:update', async (_event, updates: Partial<AppSettings>) => {
-    const updated = dbService.updateSettings(updates);
-    fpsService.applySettings(updated);
-    if (updates.launchOnStartup !== undefined) {
-      try {
-        app.setLoginItemSettings({
-          openAtLogin: updates.launchOnStartup,
-        });
-      } catch (err) {
-        console.warn('Could not set login item settings:', err);
-      }
-    }
-    return updated;
-  });
-
-  ipcMain.handle('system:create-desktop-shortcut', async () => {
-    return await shortcutService.createDesktopShortcut(iconPath);
-  });
-
-  ipcMain.handle('system:create-start-menu-shortcut', async () => {
-    return await shortcutService.createStartMenuShortcut(iconPath);
+    return dbService.updateSettings(updates);
   });
 
   ipcMain.handle('system:open-data-folder', async () => {
@@ -280,32 +258,21 @@ export function registerIpcHandlers(
   });
 
   ipcMain.handle('system:clean-ram-complete', async () => {
-    return await memoryService.cleanRamComplete();
+    const runningPids = processService.getActivePids();
+    return await memoryService.cleanRamComplete(runningPids);
   });
 
   ipcMain.handle('system:get-metrics', async () => {
     return await telemetryService.getMetrics();
   });
 
-  ipcMain.handle('fps:apply-settings', async (_event, settings: any) => {
-    fpsService.applySettings(settings);
+  ipcMain.handle('telemetry:subscribe', async () => {
+    telemetryService.subscribe('renderer');
     return true;
   });
 
-  ipcMain.handle('fps:toggle-overlay', async (_event, show: boolean, position?: any, mode?: any) => {
-    fpsService.toggleOverlayPreview(show, position, mode);
+  ipcMain.handle('telemetry:unsubscribe', async () => {
+    telemetryService.unsubscribe('renderer');
     return true;
-  });
-
-  ipcMain.handle('system:open-system-monitor-external', async () => {
-    return await telemetryService.openSystemMonitorExternal();
-  });
-
-  ipcMain.handle('system:is-elevated', async () => {
-    return isElevated();
-  });
-
-  ipcMain.handle('system:relaunch-as-admin', async () => {
-    return relaunchElevated();
   });
 }

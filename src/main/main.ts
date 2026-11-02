@@ -2,33 +2,54 @@ import { app, BrowserWindow, protocol, net, Tray, Menu, nativeImage } from 'elec
 import * as path from 'path';
 import { pathToFileURL } from 'url';
 import * as fs from 'fs';
+import { initPaths } from './paths';
+import { logger } from './logger';
+import { runMigrationIfNeeded } from './migration';
 import { DatabaseService } from './services/database.service';
 import { MetadataService } from './services/metadata.service';
 import { ProcessService } from './services/process.service';
-import { ShortcutService } from './services/shortcut.service';
 import { MemoryService } from './services/memory.service';
 import { ScannerService } from './services/scanner.service';
 import { TelemetryService } from './services/telemetry.service';
-import { FpsService } from './services/fps.service';
-import { ensureElevationStartup } from './services/elevation.service';
 import { registerIpcHandlers } from './ipc/handlers';
 
-// Ensure application is running with Windows Administrator privileges (matching System-Monitor)
-ensureElevationStartup();
+// 1. Initialize portable paths
+const paths = initPaths();
+if (paths.isFallback) {
+  logger.warn(`Preferred portable directory not writable. Falling back to ${paths.dataRoot}`);
+} else {
+  logger.info(`Operating in portable mode. Data directory: ${paths.dataRoot}`);
+}
 
-// Enable manual garbage collection for low RAM mode
+// 2. Redirect Electron runtime data into portable data directory before app is ready
+app.setPath('userData', path.join(paths.electronDir, 'userData'));
+app.setPath('sessionData', path.join(paths.electronDir, 'sessionData'));
+app.setPath('crashDumps', path.join(paths.electronDir, 'crashDumps'));
+app.setPath('logs', paths.logsDir);
+
+// 3. Single instance lock
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  logger.info('Another instance of Game Hub is already running. Exiting.');
+  app.quit();
+  process.exit(0);
+}
+
+// 4. Run migration once if needed (from legacy %LOCALAPPDATA%\GameHub)
+runMigrationIfNeeded();
+
+// 5. App switches & uncaught handlers
 app.commandLine.appendSwitch('js-flags', '--expose-gc');
 
-// Prevent unhandled exception dialog popups from displaying to user
 process.on('uncaughtException', (error) => {
-  console.error('Caught main process exception:', error);
+  logger.error('Uncaught main process exception:', error);
 });
 
 process.on('unhandledRejection', (reason) => {
-  console.error('Caught main process rejection:', reason);
+  logger.error('Unhandled main process rejection:', reason);
 });
 
-// Register custom scheme for local cover images before app is ready
+// 6. Register custom scheme for local cover images before app is ready
 protocol.registerSchemesAsPrivileged([
   {
     scheme: 'gamehub-cover',
@@ -48,14 +69,11 @@ let isQuitting = false;
 let dbService: DatabaseService;
 let metadataService: MetadataService;
 let processService: ProcessService;
-let shortcutService: ShortcutService;
 let memoryService: MemoryService;
 let scannerService: ScannerService;
 let telemetryService: TelemetryService;
-let fpsService: FpsService;
 
 function getIconPath(): string {
-  // Try dev path first, then production resources path
   const devIcon = path.join(__dirname, '../../assets/icon.ico');
   const prodIcon = path.join(process.resourcesPath || __dirname, 'assets/icon.ico');
   if (fs.existsSync(devIcon)) return devIcon;
@@ -90,11 +108,10 @@ function createWindow() {
 
   mainWindow.webContents.on('console-message', (_event, level, message, line, sourceId) => {
     if (level >= 2) {
-      console.error(`[Renderer L${line}] ${message} (${sourceId})`);
+      logger.error(`[Renderer L${line}] ${message} (${sourceId})`);
     }
   });
 
-  // Handle minimize / close to tray
   mainWindow.on('close', (event) => {
     const settings = dbService?.getSettings();
     if (settings?.runInTray && !isQuitting) {
@@ -107,9 +124,7 @@ function createWindow() {
 
   if (isDev && process.env.VITE_DEV_SERVER_URL) {
     mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL);
-    // mainWindow.webContents.openDevTools();
   } else {
-    // In production, load the built index.html
     const indexPath = path.join(app.getAppPath(), 'dist', 'index.html');
     mainWindow.loadFile(indexPath);
   }
@@ -135,11 +150,16 @@ function createTray() {
     {
       label: 'RAM\'i Temizle ⚡ (Orta Tık / Scroll)',
       click: async () => {
-        const result = await memoryService.cleanRamComplete();
-        tray?.displayBalloon({
-          title: 'Game Hub — RAM Temizlendi ⚡',
-          content: result.message,
-        });
+        const runningPids = processService.getActivePids();
+        const result = await memoryService.cleanRamComplete(runningPids);
+        try {
+          tray?.displayBalloon({
+            title: 'Game Hub — RAM Temizlendi ⚡',
+            content: result.message,
+          });
+        } catch {
+          // ignore
+        }
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send('system:ram-cleaned', result);
         }
@@ -156,20 +176,24 @@ function createTray() {
   ]);
 
   tray.setContextMenu(contextMenu);
+
   tray.on('double-click', () => {
     mainWindow?.show();
     mainWindow?.focus();
   });
 
-  // System-Monitor parity: Mouse scroll click / middle-click on tray icon cleans RAM!
+  // Middle click (wheel click) on tray icon triggers safe RAM cleaning
   tray.on('middle-click', async () => {
-    const result = await memoryService.cleanRamComplete();
+    const runningPids = processService.getActivePids();
+    const result = await memoryService.cleanRamComplete(runningPids);
     try {
       tray?.displayBalloon({
         title: 'Game Hub — RAM Temizlendi ⚡',
         content: result.message,
       });
-    } catch {}
+    } catch {
+      // ignore
+    }
 
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('system:ram-cleaned', result);
@@ -177,78 +201,62 @@ function createTray() {
   });
 }
 
+app.on('second-instance', () => {
+  if (mainWindow) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  }
+});
+
 app.whenReady().then(() => {
-  // Register local cover protocol
+  // Protocol handler for local covers
   protocol.handle('gamehub-cover', async (request) => {
     try {
       const raw = request.url;
-      // Strip scheme "gamehub-cover://"
       let pathPart = raw.replace(/^gamehub-cover:\/\//i, '');
       if (pathPart.toLowerCase().startsWith('local/')) {
         pathPart = pathPart.substring(6);
       }
-      let localPath = decodeURIComponent(pathPart);
-      // Strip leading slash on windows like /C:/
-      if (process.platform === 'win32' && /^\/[a-zA-Z]:/.test(localPath)) {
-        localPath = localPath.substring(1);
+      let targetPath = decodeURIComponent(pathPart);
+      if (process.platform === 'win32' && /^\/[a-zA-Z]:/.test(targetPath)) {
+        targetPath = targetPath.substring(1);
       }
-      localPath = path.normalize(localPath);
+      targetPath = path.normalize(targetPath);
 
-      if (fs.existsSync(localPath)) {
-        try {
-          return await net.fetch(pathToFileURL(localPath).toString());
-        } catch {
-          const ext = path.extname(localPath).toLowerCase();
-          let mime = 'image/jpeg';
-          if (ext === '.png') mime = 'image/png';
-          else if (ext === '.webp') mime = 'image/webp';
-          else if (ext === '.gif') mime = 'image/gif';
-          else if (ext === '.svg') mime = 'image/svg+xml';
+      let fullPath = targetPath;
+      if (!path.isAbsolute(fullPath)) {
+        fullPath = path.join(paths.dataRoot, targetPath);
+      }
 
-          const data = fs.readFileSync(localPath);
-          return new Response(data, {
-            status: 200,
-            headers: {
-              'Content-Type': mime,
-              'Content-Length': data.length.toString(),
-              'Cache-Control': 'public, max-age=31536000',
-            },
-          });
-        }
+      if (fs.existsSync(fullPath)) {
+        return await net.fetch(pathToFileURL(fullPath).toString());
       } else {
-        console.warn('Cover file not found on disk:', localPath);
+        logger.warn('Cover file not found on disk:', fullPath);
       }
     } catch (err) {
-      console.error('Error handling gamehub-cover protocol:', err);
+      logger.error('Error handling gamehub-cover protocol:', err);
     }
     return new Response('Cover not found', { status: 404 });
   });
 
-  // Initialize services
-  dbService = new DatabaseService();
-  metadataService = new MetadataService(dbService.getCoversDir());
+  // Initialize backend services
+  dbService = new DatabaseService(paths);
+  metadataService = new MetadataService(paths.coversDir);
   processService = new ProcessService(dbService);
-  shortcutService = new ShortcutService();
   memoryService = new MemoryService();
   scannerService = new ScannerService(metadataService);
-  fpsService = new FpsService();
-  telemetryService = new TelemetryService(fpsService, () => mainWindow);
-  telemetryService.startPolling(1500);
+  telemetryService = new TelemetryService(() => mainWindow);
 
-  // Listen to running process status changes and push to renderer
+  // Monitor game processes
   processService.setOnRunningChanged((data) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('game:running-changed', data);
     }
 
-    const settings = dbService.getSettings();
     if (data.isRunning) {
-      const game = dbService.getGame(data.gameId);
-      if (game) {
-        fpsService.startForGame(game.name, game.exePath, settings);
-      }
-    } else {
-      fpsService.stop();
+      const settings = dbService.getSettings();
+      memoryService.optimizeForGameRunning(mainWindow, settings);
     }
   });
 
@@ -258,12 +266,9 @@ app.whenReady().then(() => {
     dbService,
     metadataService,
     processService,
-    shortcutService,
     memoryService,
     scannerService,
-    telemetryService,
-    fpsService,
-    getIconPath()
+    telemetryService
   );
 
   createWindow();
@@ -279,8 +284,7 @@ app.whenReady().then(() => {
 app.on('before-quit', () => {
   isQuitting = true;
   processService?.destroy();
-  telemetryService?.stopPolling();
-  fpsService?.stop();
+  telemetryService?.destroy();
 });
 
 app.on('window-all-closed', () => {

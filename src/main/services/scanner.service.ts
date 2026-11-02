@@ -3,7 +3,7 @@ import * as path from 'path';
 import { ExeCandidate, ScanFolderResult } from '../../types/game';
 import { MetadataService } from './metadata.service';
 
-const IGNORED_DIRS = new Set([
+const IGNORED_DIR_NAMES = new Set([
   '_commonredist',
   '_redist',
   'redist',
@@ -24,8 +24,7 @@ const IGNORED_DIRS = new Set([
   'battleye',
   'eac',
   'mono',
-  'engine\\extras',
-  'engine\\binaries\\thirdparty',
+  'thirdparty',
 ]);
 
 const IGNORED_EXES = [
@@ -60,6 +59,15 @@ const IGNORED_EXES = [
   /^.*server\.exe$/i,
 ];
 
+interface RawCandidate {
+  fullPath: string;
+  relPath: string;
+  fileName: string;
+  sizeBytes: number;
+  depth: number;
+  dir: string;
+}
+
 export class ScannerService {
   constructor(private metadataService: MetadataService) {}
 
@@ -90,22 +98,71 @@ export class ScannerService {
       };
     }
 
-    const rawCandidates: Array<{
-      fullPath: string;
-      relPath: string;
-      fileName: string;
-      sizeBytes: number;
-      depth: number;
-      dir: string;
-    }> = [];
+    const rawCandidates: RawCandidate[] = [];
+    const dirCache = new Map<string, string[]>();
+    const startTime = Date.now();
+    let totalEntriesCount = 0;
+    const maxEntries = 20000;
+    const timeoutMs = 8000;
 
-    this.scanRecursive(folderPath, folderPath, 0, rawCandidates);
+    const scanRecursive = (rootDir: string, currentDir: string, depth: number) => {
+      if (depth > 4 || Date.now() - startTime > timeoutMs || totalEntriesCount > maxEntries) {
+        return;
+      }
+
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(currentDir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+
+      // Populate dirCache for sibling lookup
+      dirCache.set(currentDir, entries.map((e) => e.name));
+
+      for (const entry of entries) {
+        totalEntriesCount++;
+        if (totalEntriesCount > maxEntries) break;
+
+        const fullPath = path.join(currentDir, entry.name);
+        const lowerName = entry.name.toLowerCase();
+
+        if (entry.isDirectory()) {
+          if (!IGNORED_DIR_NAMES.has(lowerName) && !lowerName.startsWith('.')) {
+            // Also check composite path ignores
+            const relLower = path.relative(rootDir, fullPath).toLowerCase().replace(/\\/g, '/');
+            if (!relLower.includes('engine/extras') && !relLower.includes('engine/binaries/thirdparty')) {
+              scanRecursive(rootDir, fullPath, depth + 1);
+            }
+          }
+        } else if (entry.isFile() && lowerName.endsWith('.exe')) {
+          if (!this.isIgnoredExe(entry.name)) {
+            try {
+              const stat = fs.statSync(fullPath);
+              const relPath = path.relative(rootDir, fullPath);
+              rawCandidates.push({
+                fullPath,
+                relPath,
+                fileName: entry.name,
+                sizeBytes: stat.size,
+                depth,
+                dir: currentDir,
+              });
+            } catch {
+              // ignore unreadable files
+            }
+          }
+        }
+      }
+    };
+
+    scanRecursive(folderPath, folderPath, 0);
 
     const rootFolderName = path.basename(folderPath);
 
     // Score and rank all found executables
     const scoredCandidates: ExeCandidate[] = rawCandidates.map((item) => {
-      const score = this.calculateScore(item, rootFolderName);
+      const score = this.calculateScore(item, rootFolderName, dirCache);
       return {
         filePath: item.fullPath,
         relativePath: item.relPath,
@@ -129,7 +186,6 @@ export class ScannerService {
     if (bestExe && (!rawTitle || rawTitle.includes('-SteamRIP') || rawTitle.length < 3)) {
       rawTitle = bestExe.fileName.replace(/\.exe$/i, '');
     }
-    // Clean -SteamRIP.com or release suffixes from folder name if present
     rawTitle = rawTitle.replace(/[-_]?(steamrip(\.com)?|fitgirl|repack|codex|flt|skidrow|plaza|goldberg)/gi, '').trim();
 
     const suggestedName = this.metadataService.cleanName(rawTitle);
@@ -142,86 +198,27 @@ export class ScannerService {
     };
   }
 
-  private scanRecursive(
-    rootDir: string,
-    currentDir: string,
-    depth: number,
-    results: Array<{
-      fullPath: string;
-      relPath: string;
-      fileName: string;
-      sizeBytes: number;
-      depth: number;
-      dir: string;
-    }>
-  ) {
-    if (depth > 4) return;
-
-    let entries: fs.Dirent[];
-    try {
-      entries = fs.readdirSync(currentDir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-
-    for (const entry of entries) {
-      const fullPath = path.join(currentDir, entry.name);
-      const lowerName = entry.name.toLowerCase();
-
-      if (entry.isDirectory()) {
-        if (!IGNORED_DIRS.has(lowerName) && !lowerName.startsWith('.')) {
-          this.scanRecursive(rootDir, fullPath, depth + 1, results);
-        }
-      } else if (entry.isFile() && lowerName.endsWith('.exe')) {
-        if (!this.isIgnoredExe(entry.name)) {
-          try {
-            const stat = fs.statSync(fullPath);
-            const relPath = path.relative(rootDir, fullPath);
-            results.push({
-              fullPath,
-              relPath,
-              fileName: entry.name,
-              sizeBytes: stat.size,
-              depth,
-              dir: currentDir,
-            });
-          } catch {
-            // ignore unreadable files
-          }
-        }
-      }
-    }
-  }
-
   private calculateScore(
-    item: {
-      fullPath: string;
-      relPath: string;
-      fileName: string;
-      sizeBytes: number;
-      depth: number;
-      dir: string;
-    },
-    rootFolderName: string
+    item: RawCandidate,
+    rootFolderName: string,
+    dirCache: Map<string, string[]>
   ): number {
     let score = 10;
     const sizeMb = item.sizeBytes / (1024 * 1024);
     const lowerName = item.fileName.toLowerCase();
-    const lowerRel = item.relPath.toLowerCase();
+    const lowerRel = item.relPath.toLowerCase().replace(/\\/g, '/');
 
-    // 1. File size heuristics (Games are big)
+    // 1. File size heuristics
     if (sizeMb > 50) score += 60;
     else if (sizeMb > 20) score += 45;
     else if (sizeMb > 5) score += 30;
     else if (sizeMb > 1) score += 15;
-    else if (sizeMb < 0.5) score -= 30; // tiny files are usually helper stubs
+    else if (sizeMb < 0.5) score -= 30;
 
     // 2. Directory structure heuristics
     if (
-      lowerRel.includes('binaries\\win64') ||
-      lowerRel.includes('bin/x64') ||
-      lowerRel.includes('bin\\x64') ||
-      lowerRel.includes('binaries/win64')
+      lowerRel.includes('binaries/win64') ||
+      lowerRel.includes('bin/x64')
     ) {
       score += 40;
     } else if (item.depth === 0) {
@@ -266,21 +263,15 @@ export class ScannerService {
     }
 
     // 4. Sibling indicators in same folder (Steam, Unity, Unreal)
-    try {
-      const siblings = fs.readdirSync(item.dir);
-      for (const sib of siblings) {
-        const sLower = sib.toLowerCase();
-        if (sLower === 'steam_api64.dll' || sLower === 'steam_api.dll') score += 35;
-        if (sLower === 'unityplayer.dll') score += 30;
-        if (sLower.endsWith('_data')) {
-          try {
-            if (fs.statSync(path.join(item.dir, sib)).isDirectory()) {
-              score += 50;
-            }
-          } catch {}
-        }
+    const siblings = dirCache.get(item.dir) || [];
+    for (const sib of siblings) {
+      const sLower = sib.toLowerCase();
+      if (sLower === 'steam_api64.dll' || sLower === 'steam_api.dll') score += 35;
+      if (sLower === 'unityplayer.dll') score += 30;
+      if (sLower.endsWith('_data')) {
+        score += 50;
       }
-    } catch {}
+    }
 
     return score;
   }

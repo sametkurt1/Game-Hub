@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   FolderOpen,
@@ -14,12 +14,13 @@ import {
   HardDrive,
   Info,
 } from 'lucide-react';
-import { GameMetadata, ScanFolderResult, ExeCandidate } from '../../types/game';
+import { GameMetadata, ScanFolderResult, ExeCandidate, AppSettings } from '../../types/game';
 import { getCoverImageUrl } from '../utils/formatters';
 
 interface AddGameModalProps {
   isOpen: boolean;
   onClose: () => void;
+  settings?: AppSettings;
   onSave: (data: {
     name: string;
     exePath: string;
@@ -28,11 +29,11 @@ interface AddGameModalProps {
   }) => Promise<void>;
 }
 
-export const AddGameModal: React.FC<AddGameModalProps> = ({ isOpen, onClose, onSave }) => {
+export const AddGameModal: React.FC<AddGameModalProps> = ({ isOpen, onClose, settings, onSave }) => {
   const [tabMode, setTabMode] = useState<'folder' | 'manual'>('folder');
   const [exePath, setExePath] = useState('');
   const [gameName, setGameName] = useState('');
-  const [coverUrl, setCoverUrl] = useState<string | null>(null);
+  const [coverUrl, setCoverUrl] = useState<string | null | undefined>(undefined);
   const [metadata, setMetadata] = useState<GameMetadata | null>(null);
 
   // Folder scanning state
@@ -45,13 +46,15 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({ isOpen, onClose, onS
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const searchSeqRef = useRef(0);
+
   // Reset when opening
   useEffect(() => {
     if (isOpen) {
       setTabMode('folder');
       setExePath('');
       setGameName('');
-      setCoverUrl(null);
+      setCoverUrl(undefined);
       setMetadata(null);
       setScannedFolder(null);
       setScanResult(null);
@@ -60,6 +63,7 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({ isOpen, onClose, onS
       setIsSaving(false);
       setIsScanning(false);
       setIsSearchingMetadata(false);
+      searchSeqRef.current++;
     }
   }, [isOpen]);
 
@@ -85,11 +89,14 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({ isOpen, onClose, onS
         const name = res.scanResult.suggestedName;
         if (name) {
           setGameName(name);
-          triggerMetadataSearch(name);
+          if (settings?.autoFetchMetadata || settings?.autoDownloadCovers) {
+            triggerMetadataSearch(name);
+          }
         }
       }
-    } catch (err: any) {
-      setErrorMessage('Klasör taranırken bir hata oluştu: ' + (err?.message || ''));
+    } catch (err: unknown) {
+      const errObj = err as Error;
+      setErrorMessage('Klasör taranırken bir hata oluştu: ' + (errObj?.message || ''));
     } finally {
       setIsScanning(false);
     }
@@ -105,31 +112,38 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({ isOpen, onClose, onS
         const guessed = res.suggestedName || '';
         setGameName(guessed);
 
-        if (guessed) {
+        if (guessed && (settings?.autoFetchMetadata || settings?.autoDownloadCovers)) {
           triggerMetadataSearch(guessed);
         }
       }
-    } catch (err: any) {
-      setErrorMessage('Dosya seçilirken bir hata oluştu: ' + (err?.message || ''));
+    } catch (err: unknown) {
+      const errObj = err as Error;
+      setErrorMessage('Dosya seçilirken bir hata oluştu: ' + (errObj?.message || ''));
     }
   };
 
-  // Select an alternative executable candidate from scanned results
+  // Select alternative executable candidate from scanned results
   const handleSelectCandidate = (candidate: ExeCandidate) => {
     setExePath(candidate.filePath);
     setShowOtherCandidates(false);
   };
 
-  // Search online metadata & cover art
+  // Search online metadata & cover art (with race condition prevention)
   const triggerMetadataSearch = async (title: string) => {
     if (!title || !title.trim()) return;
+    const seq = ++searchSeqRef.current;
     setIsSearchingMetadata(true);
     setErrorMessage(null);
 
     try {
       const data = await window.gameHub.searchMetadataAndCover(title.trim());
+      if (seq !== searchSeqRef.current) {
+        return; // Stale request, ignore response
+      }
       if (data) {
-        if (data.coverUrl) setCoverUrl(data.coverUrl);
+        if (data.coverUrl && coverUrl !== null) {
+          setCoverUrl(data.coverUrl);
+        }
         setMetadata({
           developer: data.developer,
           publisher: data.publisher,
@@ -142,7 +156,9 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({ isOpen, onClose, onS
     } catch (err) {
       console.warn('Metadata search error:', err);
     } finally {
-      setIsSearchingMetadata(false);
+      if (seq === searchSeqRef.current) {
+        setIsSearchingMetadata(false);
+      }
     }
   };
 
@@ -181,8 +197,9 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({ isOpen, onClose, onS
         metadata: metadata || undefined,
       });
       onClose();
-    } catch (err: any) {
-      setErrorMessage('Oyun kaydedilirken hata oluştu: ' + (err?.message || ''));
+    } catch (err: unknown) {
+      const errObj = err as Error;
+      setErrorMessage('Oyun kaydedilirken hata oluştu: ' + (errObj?.message || ''));
     } finally {
       setIsSaving(false);
     }
@@ -206,7 +223,7 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({ isOpen, onClose, onS
           </div>
           <button
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-200 p-1.5 rounded-lg hover:bg-slate-800 transition-colors"
+            className="text-slate-400 hover:text-slate-200 p-1.5 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -362,7 +379,7 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({ isOpen, onClose, onS
                 <input
                   type="text"
                   readOnly
-                  placeholder="Örn: D:\Games\Palworld\Palworld.exe"
+                  placeholder="Örn: D:\Games\GameName\Game.exe"
                   value={exePath}
                   className="flex-1 px-3.5 py-2 bg-slate-950/70 border border-slate-800 rounded-xl text-xs text-slate-300 placeholder-slate-600 truncate focus:outline-none"
                 />
@@ -450,7 +467,7 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({ isOpen, onClose, onS
                 ) : (
                   <div className="flex flex-col items-center gap-1 text-slate-600">
                     <ImageIcon className="w-6 h-6" />
-                    <span className="text-[9px]">Kapak Yok</span>
+                    <span className="text-[9px]">{coverUrl === null ? 'Kapak Yok' : 'Otomatik'}</span>
                   </div>
                 )}
               </div>
@@ -466,13 +483,13 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({ isOpen, onClose, onS
                     <ImageIcon className="w-3.5 h-3.5" />
                     <span>Özel Görsel Seç</span>
                   </button>
-                  {coverUrl && (
+                  {coverUrl !== null && (
                     <button
                       type="button"
                       onClick={() => setCoverUrl(null)}
                       className="px-2.5 py-1.5 text-xs text-rose-400 hover:text-rose-300 transition-colors cursor-pointer"
                     >
-                      Kaldır
+                      Kapağı Kaldır
                     </button>
                   )}
                 </div>

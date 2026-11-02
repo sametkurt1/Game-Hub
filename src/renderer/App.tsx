@@ -15,7 +15,6 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 const App: React.FC = () => {
   const [games, setGames] = useState<Game[]>([]);
   const [settings, setSettings] = useState<AppSettings>({
-    launchOnStartup: false,
     runInTray: true,
     autoDownloadCovers: true,
     autoFetchMetadata: true,
@@ -93,7 +92,7 @@ const App: React.FC = () => {
     loadGames();
     loadSettings();
 
-    // Listen to real-time process monitoring events (Game running started/stopped, playtime updated)
+    // Listen to real-time process monitoring events
     if (window.gameHub) {
       const unsubRunning = window.gameHub.onGameRunningChanged(
         ({ gameId, isRunning, playTime, lastPlayed }) => {
@@ -111,7 +110,6 @@ const App: React.FC = () => {
             })
           );
 
-          // Also update detail modal if this game is currently opened
           setSelectedGameForDetail((prev) => {
             if (prev && prev.id === gameId) {
               return {
@@ -148,14 +146,14 @@ const App: React.FC = () => {
         addToast('success', `${game.name} başlatıldı.`, 'Oyun Başlatıldı');
       } else {
         addToast('error', res.error || 'Oyun başlatılamadı.', 'Başlatma Hatası');
-        // Refresh availability
         const exists = await window.gameHub.verifyGameExe(gameId);
         setGames((prev) =>
           prev.map((g) => (g.id === gameId ? { ...g, isAvailable: exists } : g))
         );
       }
-    } catch (err: any) {
-      addToast('error', err?.message || 'Bilinmeyen bir hata oluştu.', 'Hata');
+    } catch (err: unknown) {
+      const errObj = err as Error;
+      addToast('error', errObj?.message || 'Bilinmeyen bir hata oluştu.', 'Hata');
     }
   };
 
@@ -169,8 +167,9 @@ const App: React.FC = () => {
       const newGame = await window.gameHub.addGame(data);
       setGames((prev) => [newGame, ...prev]);
       addToast('success', `${newGame.name} kütüphaneye eklendi!`, 'Başarılı');
-    } catch (err: any) {
-      addToast('error', err?.message || 'Oyun eklenemedi.', 'Hata');
+    } catch (err: unknown) {
+      const errObj = err as Error;
+      addToast('error', errObj?.message || 'Oyun eklenemedi.', 'Hata');
       throw err;
     }
   };
@@ -183,8 +182,9 @@ const App: React.FC = () => {
         setSelectedGameForDetail(updated);
       }
       addToast('success', 'Oyun bilgileri güncellendi.', 'Güncellendi');
-    } catch (err: any) {
-      addToast('error', err?.message || 'Güncellenemedi.', 'Hata');
+    } catch (err: unknown) {
+      const errObj = err as Error;
+      addToast('error', errObj?.message || 'Güncellenemedi.', 'Hata');
     }
   };
 
@@ -200,8 +200,9 @@ const App: React.FC = () => {
         if (selectedGameForEdit?.id === id) setSelectedGameForEdit(null);
         addToast('info', `${game.name} kütüphaneden kaldırıldı.`, 'Kaldırıldı');
       }
-    } catch (err: any) {
-      addToast('error', err?.message || 'Kaldırılamadı.', 'Hata');
+    } catch (err: unknown) {
+      const errObj = err as Error;
+      addToast('error', errObj?.message || 'Kaldırılamadı.', 'Hata');
     }
   };
 
@@ -212,35 +213,50 @@ const App: React.FC = () => {
       if (selectedGameForDetail?.id === id) {
         setSelectedGameForDetail(updated);
       }
-    } catch (err: any) {
+    } catch (err) {
       console.warn('Toggle favorite error:', err);
     }
   };
 
   const handleOpenFolder = async (id: string) => {
-    const res = await window.gameHub.openGameFolder(id);
-    if (!res.success) {
-      addToast('error', res.error || 'Klasör açılamadı.', 'Hata');
+    try {
+      const res = await window.gameHub.openGameFolder(id);
+      if (!res.success) {
+        addToast('error', res.error || 'Klasör açılamadı.', 'Hata');
+      }
+    } catch (err: unknown) {
+      const errObj = err as Error;
+      addToast('error', 'Klasör açılamadı: ' + errObj?.message, 'Hata');
     }
   };
 
   const handleShowExe = async (id: string) => {
-    const res = await window.gameHub.showExeInFolder(id);
-    if (!res.success) {
-      addToast('error', res.error || 'Dosya konumu gösterilemedi.', 'Hata');
+    try {
+      const res = await window.gameHub.showExeInFolder(id);
+      if (!res.success) {
+        addToast('error', res.error || 'Dosya konumu gösterilemedi.', 'Hata');
+      }
+    } catch (err: unknown) {
+      const errObj = err as Error;
+      addToast('error', 'Dosya konumu açılamadı: ' + errObj?.message, 'Hata');
     }
   };
 
   const handleVerifyExe = async (id: string) => {
-    const exists = await window.gameHub.verifyGameExe(id);
-    setGames((prev) => prev.map((g) => (g.id === id ? { ...g, isAvailable: exists } : g)));
-    if (selectedGameForDetail?.id === id) {
-      setSelectedGameForDetail((prev) => (prev ? { ...prev, isAvailable: exists } : null));
-    }
-    if (exists) {
-      addToast('success', 'Oyun executable dosyası doğrulandı.', 'Dosya Mevcut');
-    } else {
-      addToast('warning', 'Oyun dosyası diskte bulunamadı.', 'Dosya Kayıp');
+    try {
+      const exists = await window.gameHub.verifyGameExe(id);
+      setGames((prev) => prev.map((g) => (g.id === id ? { ...g, isAvailable: exists } : g)));
+      if (selectedGameForDetail?.id === id) {
+        setSelectedGameForDetail((prev) => (prev ? { ...prev, isAvailable: exists } : null));
+      }
+      if (exists) {
+        addToast('success', 'Oyun dosyası doğrulandı.', 'Dosya Mevcut');
+      } else {
+        addToast('warning', 'Oyun dosyası diskte bulunamadı.', 'Dosya Kayıp');
+      }
+    } catch (err: unknown) {
+      const errObj = err as Error;
+      addToast('error', 'Doğrulama hatası: ' + errObj?.message, 'Hata');
     }
   };
 
@@ -261,8 +277,9 @@ const App: React.FC = () => {
           addToast('success', 'Kapak görseli güncellendi.', 'Başarılı');
         }
       }
-    } catch (err: any) {
-      addToast('error', err?.message || 'Kapak değiştirilemedi.', 'Hata');
+    } catch (err: unknown) {
+      const errObj = err as Error;
+      addToast('error', errObj?.message || 'Kapak değiştirilemedi.', 'Hata');
     }
   };
 
@@ -280,8 +297,9 @@ const App: React.FC = () => {
         }
         addToast('success', 'Oyun dosya konumu güncellendi.', 'Yol Güncellendi');
       }
-    } catch (err: any) {
-      addToast('error', err?.message || 'Dosya seçilemedi.', 'Hata');
+    } catch (err: unknown) {
+      const errObj = err as Error;
+      addToast('error', errObj?.message || 'Dosya seçilemedi.', 'Hata');
     }
   };
 
@@ -300,42 +318,18 @@ const App: React.FC = () => {
       const updated = await window.gameHub.updateSettings(updates);
       setSettings(updated);
       addToast('success', 'Ayarlar kaydedildi.', 'Ayarlar');
-    } catch (err: any) {
-      addToast('error', err?.message || 'Ayarlar kaydedilemedi.', 'Hata');
-    }
-  };
-
-  const handleCreateDesktopShortcut = async () => {
-    try {
-      const res = await window.gameHub.createDesktopShortcut();
-      if (res.success) {
-        addToast('success', res.message, 'Masaüstü Kısayolu');
-      } else {
-        addToast('error', res.message, 'Kısayol Hatası');
-      }
-    } catch (err: any) {
-      addToast('error', err?.message || 'Kısayol oluşturulamadı.', 'Hata');
-    }
-  };
-
-  const handleCreateStartMenuShortcut = async () => {
-    try {
-      const res = await window.gameHub.createStartMenuShortcut();
-      if (res.success) {
-        addToast('success', res.message, 'Başlat Menüsü');
-      } else {
-        addToast('error', res.message, 'Kısayol Hatası');
-      }
-    } catch (err: any) {
-      addToast('error', err?.message || 'Kısayol oluşturulamadı.', 'Hata');
+    } catch (err: unknown) {
+      const errObj = err as Error;
+      addToast('error', errObj?.message || 'Ayarlar kaydedilemedi.', 'Hata');
     }
   };
 
   const handleOpenDataFolder = async () => {
     try {
       await window.gameHub.openDataFolder();
-    } catch (err: any) {
-      addToast('error', 'Klasör açılamadı: ' + err?.message, 'Hata');
+    } catch (err: unknown) {
+      const errObj = err as Error;
+      addToast('error', 'Klasör açılamadı: ' + errObj?.message, 'Hata');
     }
   };
 
@@ -348,8 +342,9 @@ const App: React.FC = () => {
         addToast('warning', res.message, 'Bilgi');
       }
       return res;
-    } catch (err: any) {
-      addToast('error', 'Bellek temizlenirken hata oluştu: ' + (err?.message || ''), 'Hata');
+    } catch (err: unknown) {
+      const errObj = err as Error;
+      addToast('error', 'Bellek temizlenirken hata oluştu: ' + (errObj?.message || ''), 'Hata');
       return { success: false, message: 'Hata' };
     }
   };
@@ -358,10 +353,8 @@ const App: React.FC = () => {
   const filteredGames = useMemo(() => {
     return games
       .filter((g) => {
-        // Filter by favorites
         if (activeFilter === 'favorites' && !g.favorite) return false;
 
-        // Filter by search query
         if (searchQuery.trim()) {
           const q = searchQuery.toLowerCase().trim();
           const matchName = g.name.toLowerCase().includes(q);
@@ -398,7 +391,7 @@ const App: React.FC = () => {
 
   return (
     <div className="flex flex-col h-screen w-full bg-[#0c0e14] text-slate-100 select-none overflow-hidden">
-      {/* Top Navigation - Fixed at top */}
+      {/* Top Navigation */}
       <div className="shrink-0 z-30">
         <Navbar
           searchQuery={searchQuery}
@@ -414,7 +407,7 @@ const App: React.FC = () => {
         />
       </div>
 
-      {/* Main Content Area - Scrollable */}
+      {/* Main Content Area */}
       <main className="flex-1 min-h-0 flex flex-col overflow-y-auto overflow-x-hidden">
         {activeFilter === 'system' ? (
           <ErrorBoundary fallbackTitle="Sistem Monitörü Yüklenemedi">
@@ -422,7 +415,6 @@ const App: React.FC = () => {
           </ErrorBoundary>
         ) : (
           <>
-            {/* Recent Games Shelf (only shown when not actively filtering by search) */}
             {!searchQuery && activeFilter === 'all' && (
               <RecentGames
                 games={games}
@@ -431,7 +423,6 @@ const App: React.FC = () => {
               />
             )}
 
-            {/* Responsive Games Grid */}
             <GameGrid
               games={filteredGames}
               totalLibraryCount={games.length}
@@ -453,6 +444,7 @@ const App: React.FC = () => {
       <AddGameModal
         isOpen={isAddModalOpen}
         onClose={() => setIsAddModalOpen(false)}
+        settings={settings}
         onSave={handleAddGame}
       />
 
@@ -485,8 +477,6 @@ const App: React.FC = () => {
         onClose={() => setIsSettingsOpen(false)}
         settings={settings}
         onUpdateSettings={handleUpdateSettings}
-        onCreateDesktopShortcut={handleCreateDesktopShortcut}
-        onCreateStartMenuShortcut={handleCreateStartMenuShortcut}
         onOpenDataFolder={handleOpenDataFolder}
         onTrimMemory={handleTrimMemory}
       />
