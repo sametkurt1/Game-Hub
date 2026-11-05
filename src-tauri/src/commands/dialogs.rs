@@ -50,17 +50,27 @@ pub fn select_cover_image() -> DialogSelectResult {
 }
 
 #[tauri::command]
-pub fn select_game_folder() -> DialogFolderResult {
+pub async fn select_game_folder() -> DialogFolderResult {
     let folder = rfd::FileDialog::new()
         .set_title("Oyun Klasörünü Seçin (Otomatik .exe Bulucu)")
         .pick_folder();
 
     match folder {
         Some(path) => {
-            let scan_result = scanner::scan_folder_for_game(&path);
+            let scan_result = tokio::task::spawn_blocking(move || {
+                scanner::scan_folder_for_game(&path)
+            })
+            .await
+            .unwrap_or_else(|_| crate::models::ScanFolderResult {
+                folder_path: String::new(),
+                suggested_name: String::new(),
+                best_exe: None,
+                candidates: Vec::new(),
+            });
+
             DialogFolderResult {
                 canceled: false,
-                folder_path: Some(path.to_string_lossy().to_string()),
+                folder_path: Some(scan_result.folder_path.clone()),
                 scan_result: Some(scan_result),
             }
         }

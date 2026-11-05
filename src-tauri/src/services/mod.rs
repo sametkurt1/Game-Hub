@@ -4,3 +4,4 @@ pub mod metadata;
 pub mod process;
 pub mod scanner;
 pub mod telemetry;
+pub mod win_util;

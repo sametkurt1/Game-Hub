@@ -179,7 +179,7 @@ impl MetadataService {
             }
         }
 
-        // 4. Candidate cover URLs checked in parallel
+        // 4. Candidate cover URLs checked in parallel while preserving priority order
         let candidates = vec![
             format!("https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{}/library_600x900_2x.jpg", app_id),
             format!("https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{}/library_600x900.jpg", app_id),
@@ -192,21 +192,20 @@ impl MetadataService {
             tiny_image.unwrap_or_default(),
         ];
 
-        let mut resolved_cover: Option<String> = None;
-        for url in candidates.into_iter().filter(|u| !u.is_empty()) {
-            if let Ok(res) = self
-                .client
-                .head(&url)
-                .timeout(Duration::from_millis(2500))
-                .send()
-                .await
-            {
-                if res.status().is_success() {
-                    resolved_cover = Some(url);
-                    break;
+        let valid_candidates: Vec<String> = candidates.into_iter().filter(|u| !u.is_empty()).collect();
+        let check_futures = valid_candidates.iter().map(|url| {
+            let client = self.client.clone();
+            let u = url.clone();
+            async move {
+                match client.head(&u).timeout(Duration::from_millis(2500)).send().await {
+                    Ok(res) if res.status().is_success() => Some(u),
+                    _ => None,
                 }
             }
-        }
+        });
+
+        let results = futures_util::future::join_all(check_futures).await;
+        let resolved_cover = results.into_iter().flatten().next();
 
         Some(SearchResult {
             name: Some(matched_name),

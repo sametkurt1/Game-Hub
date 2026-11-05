@@ -11,13 +11,8 @@ interface GameCardProps {
   onContextMenu: (e: React.MouseEvent, game: Game) => void;
 }
 
-export const GameCard: React.FC<GameCardProps> = ({
-  game,
-  onLaunch,
-  onSelect,
-  onToggleFavorite,
-  onContextMenu,
-}) => {
+export const GameCard = React.memo<GameCardProps>(
+  ({ game, onLaunch, onSelect, onToggleFavorite, onContextMenu }) => {
   const [imgError, setImgError] = useState(false);
   const clickTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -189,4 +184,19 @@ export const GameCard: React.FC<GameCardProps> = ({
       </div>
     </div>
   );
-};
+}, (prev, next) => {
+  return (
+    prev.onLaunch === next.onLaunch &&
+    prev.onSelect === next.onSelect &&
+    prev.onToggleFavorite === next.onToggleFavorite &&
+    prev.onContextMenu === next.onContextMenu &&
+    prev.game.id === next.game.id &&
+    prev.game.name === next.game.name &&
+    prev.game.coverPath === next.game.coverPath &&
+    prev.game.favorite === next.game.favorite &&
+    prev.game.isRunning === next.game.isRunning &&
+    prev.game.playTime === next.game.playTime &&
+    prev.game.isAvailable === next.game.isAvailable &&
+    prev.game.lastPlayed === next.game.lastPlayed
+  );
+});

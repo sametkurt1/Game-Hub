@@ -3,30 +3,31 @@ use crate::models::{CleanRamResult, TrimMemoryResult};
 #[cfg(windows)]
 mod win_impl {
     use super::*;
+    use crate::services::win_util::win_impl::{get_all_pids_dynamic, AutoHandle};
     use std::ffi::c_void;
     use std::mem::size_of;
     use std::ptr;
-    use windows_sys::Win32::Foundation::{CloseHandle, BOOL, FALSE, HANDLE, HMODULE, LUID};
+    use windows_sys::Win32::Foundation::{BOOL, FALSE, HANDLE, HMODULE, LUID, SetLastError, GetLastError};
     use windows_sys::Win32::Security::{
         AdjustTokenPrivileges, LookupPrivilegeValueW, LUID_AND_ATTRIBUTES, TOKEN_ADJUST_PRIVILEGES,
         TOKEN_PRIVILEGES, TOKEN_QUERY,
     };
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleA;
     use windows_sys::Win32::System::Memory::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
-    use windows_sys::Win32::System::ProcessStatus::{EmptyWorkingSet, EnumProcesses};
-    use windows_sys::Win32::System::SystemInformation::GetModuleHandleA;
+    use windows_sys::Win32::System::ProcessStatus::EmptyWorkingSet;
     use windows_sys::Win32::System::Threading::{
         GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_INFORMATION,
         PROCESS_SET_QUOTA,
     };
 
-    // NtSetSystemInformation signature for flushing memory lists
+    const ERROR_NOT_ALL_ASSIGNED: u32 = 1300;
+
     type NtSetSystemInformationFn = unsafe extern "system" fn(
         system_information_class: i32,
         system_information: *const c_void,
         system_information_length: u32,
     ) -> i32;
 
-    // SetSystemFileCacheSize signature
     type SetSystemFileCacheSizeFn = unsafe extern "system" fn(
         minimum_file_cache_size: usize,
         maximum_file_cache_size: usize,
@@ -34,15 +35,17 @@ mod win_impl {
     ) -> BOOL;
 
     unsafe fn enable_privilege(priv_name: &str) -> bool {
-        let mut token: HANDLE = ptr::null_mut();
+        let mut token_raw: HANDLE = ptr::null_mut();
         if OpenProcessToken(
             GetCurrentProcess(),
             TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY,
-            &mut token,
+            &mut token_raw,
         ) == FALSE
         {
             return false;
         }
+
+        let token = AutoHandle::new(token_raw);
 
         let wide_name: Vec<u16> = priv_name.encode_utf16().chain(std::iter::once(0)).collect();
         let mut luid = LUID {
@@ -50,9 +53,7 @@ mod win_impl {
             HighPart: 0,
         };
 
-        let ok = LookupPrivilegeValueW(ptr::null(), wide_name.as_ptr(), &mut luid);
-        if ok == FALSE {
-            CloseHandle(token);
+        if LookupPrivilegeValueW(ptr::null(), wide_name.as_ptr(), &mut luid) == FALSE {
             return false;
         }
 
@@ -64,8 +65,9 @@ mod win_impl {
             }],
         };
 
+        SetLastError(0);
         let adjusted = AdjustTokenPrivileges(
-            token,
+            token.handle(),
             FALSE,
             &mut tp,
             size_of::<TOKEN_PRIVILEGES>() as u32,
@@ -73,11 +75,12 @@ mod win_impl {
             ptr::null_mut(),
         );
 
-        CloseHandle(token);
-        adjusted != FALSE
+        let last_err = GetLastError();
+        adjusted != FALSE && last_err == 0
     }
 
-    unsafe fn purge_standby_list() {
+    unsafe fn purge_standby_list() -> bool {
+        let mut standby_ok = false;
         let ntdll: HMODULE = GetModuleHandleA(b"ntdll.dll\0".as_ptr());
         if !ntdll.is_null() {
             let proc = windows_sys::Win32::System::LibraryLoader::GetProcAddress(
@@ -88,7 +91,10 @@ mod win_impl {
                 let nt_set_system_info: NtSetSystemInformationFn = std::mem::transmute(func);
                 // SystemMemoryListInformation = 80, MemoryPurgeStandbyList = 4
                 let command: i32 = 4;
-                let _ = nt_set_system_info(80, &command as *const _ as *const c_void, 4);
+                let status = nt_set_system_info(80, &command as *const _ as *const c_void, 4);
+                if status >= 0 {
+                    standby_ok = true;
+                }
             }
         }
 
@@ -103,6 +109,8 @@ mod win_impl {
                 let _ = set_cache(usize::MAX, usize::MAX, 0);
             }
         }
+
+        standby_ok
     }
 
     unsafe fn get_used_memory_bytes() -> u64 {
@@ -147,29 +155,21 @@ mod win_impl {
         unsafe {
             let mem_before = get_used_memory_bytes();
 
-            // Try acquiring elevation privileges to trim across system apps and standby lists
-            enable_privilege("SeIncreaseQuotaPrivilege");
-            enable_privilege("SeProfileSingleProcessPrivilege");
+            let has_quota_priv = enable_privilege("SeIncreaseQuotaPrivilege");
+            let _has_profile_priv = enable_privilege("SeProfileSingleProcessPrivilege");
 
-            // 1. Purge Standby List and clear system file cache
-            purge_standby_list();
+            // 1. Purge Standby List and flush system file cache
+            let standby_purged = purge_standby_list();
 
             // 2. Trim Game Hub's own working set
             let current = GetCurrentProcess();
-            EmptyWorkingSet(current);
+            let hub_trimmed = EmptyWorkingSet(current) != FALSE;
 
-            // 3. Enumerate and trim all accessible user-mode processes
-            let mut pids = vec![0u32; 2048];
-            let mut bytes_returned: u32 = 0;
-
-            if EnumProcesses(
-                pids.as_mut_ptr(),
-                (pids.len() * size_of::<u32>()) as u32,
-                &mut bytes_returned,
-            ) != FALSE
-            {
-                let count = (bytes_returned as usize) / size_of::<u32>();
-                for &pid in &pids[..count] {
+            // 3. Selectively trim background processes if quota privilege was acquired
+            let mut trimmed_count = 0usize;
+            if has_quota_priv {
+                let pids = get_all_pids_dynamic();
+                for &pid in &pids {
                     // Skip System Idle (0), System (4), and active excluded games
                     if pid <= 4 || exclude_pids.contains(&pid) {
                         continue;
@@ -180,9 +180,11 @@ mod win_impl {
                         FALSE,
                         pid,
                     );
-                    if !h_proc.is_null() {
-                        EmptyWorkingSet(h_proc);
-                        CloseHandle(h_proc);
+                    let auto_proc = AutoHandle::new(h_proc);
+                    if auto_proc.is_valid() {
+                        if EmptyWorkingSet(auto_proc.handle()) != FALSE {
+                            trimmed_count += 1;
+                        }
                     }
                 }
             }
@@ -191,10 +193,20 @@ mod win_impl {
             let freed_bytes = mem_before.saturating_sub(mem_after);
             let freed_mb = (freed_bytes as f64) / (1024.0 * 1024.0);
 
+            if !standby_purged && !hub_trimmed && trimmed_count == 0 {
+                return CleanRamResult {
+                    success: false,
+                    freed_bytes: 0,
+                    message: "Yetersiz izinler nedeniyle RAM temizleme tamamlanamadı (Yönetici olarak çalıştırmayı deneyin).".to_string(),
+                };
+            }
+
             let message = if freed_bytes > 0 {
-                format!("{:.0} MB RAM ve Standby önbelleği başarıyla temizlendi.", freed_mb)
+                format!("{:.0} MB RAM ve önbellek başarıyla temizlendi.", freed_mb)
+            } else if standby_purged {
+                "Standby önbellek listesi ve çalışma kümeleri optimize edildi.".to_string()
             } else {
-                "Sistem belleği ve çalışma kümeleri optimize edildi.".to_string()
+                "Game Hub bellek kullanımı optimize edildi.".to_string()
             };
 
             CleanRamResult {

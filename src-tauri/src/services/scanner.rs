@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
@@ -74,6 +75,90 @@ fn is_ignored_exe(file_name_lower: &str) -> bool {
     false
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PeSubsystem {
+    Gui,
+    Console,
+    Other(u16),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PeInspectionResult {
+    Valid(PeSubsystem),
+    Malformed,    // Definitively not a PE binary, wrong signature, bad bounds, or is a DLL
+    Inaccessible, // File open/read failed due to OS lock, permission denied, or concurrent access
+}
+
+/// Lightweight PE Header inspection to detect subsystem without heavy external dependencies.
+fn inspect_pe_header(path: &Path) -> PeInspectionResult {
+    let mut file = match fs::File::open(path) {
+        Ok(f) => f,
+        Err(_) => return PeInspectionResult::Inaccessible,
+    };
+
+    let mut buffer = [0u8; 512];
+    let bytes_read = match file.read(&mut buffer) {
+        Ok(n) => n,
+        Err(_) => return PeInspectionResult::Inaccessible,
+    };
+
+    if bytes_read < 0x40 {
+        return PeInspectionResult::Malformed;
+    }
+
+    // Check MZ DOS signature
+    if buffer[0] != b'M' || buffer[1] != b'Z' {
+        return PeInspectionResult::Malformed;
+    }
+
+    // Offset 0x3C contains e_lfanew (pointer to PE header)
+    let e_lfanew_raw = u32::from_le_bytes([buffer[0x3C], buffer[0x3D], buffer[0x3E], buffer[0x3F]]);
+    let e_lfanew = e_lfanew_raw as usize;
+    // Bounds check: must be past DOS header (0x40) and within reasonable binary limit (1 MB)
+    if e_lfanew < 0x40 || e_lfanew > 0x100000 {
+        return PeInspectionResult::Malformed;
+    }
+
+    if file.seek(SeekFrom::Start(e_lfanew as u64)).is_err() {
+        return PeInspectionResult::Malformed;
+    }
+
+    let mut pe_header = [0u8; 128];
+    if file.read_exact(&mut pe_header).is_err() {
+        return PeInspectionResult::Malformed;
+    }
+
+    // Check 'PE\0\0'
+    if pe_header[0] != b'P' || pe_header[1] != b'E' || pe_header[2] != 0 || pe_header[3] != 0 {
+        return PeInspectionResult::Malformed;
+    }
+
+    // Skip DLLs if characteristics flag IMAGE_FILE_DLL (0x2000) is set
+    let characteristics = u16::from_le_bytes([pe_header[22], pe_header[23]]);
+    if characteristics & 0x2000 != 0 {
+        return PeInspectionResult::Malformed;
+    }
+
+    let optional_header_magic = u16::from_le_bytes([pe_header[24], pe_header[25]]);
+    let subsystem_offset = match optional_header_magic {
+        0x10B => 24 + 68, // PE32
+        0x20B => 24 + 68, // PE32+ (64-bit)
+        _ => return PeInspectionResult::Malformed,
+    };
+
+    if subsystem_offset + 2 <= pe_header.len() {
+        let subsystem = u16::from_le_bytes([pe_header[subsystem_offset], pe_header[subsystem_offset + 1]]);
+        let sub = match subsystem {
+            2 => PeSubsystem::Gui,     // IMAGE_SUBSYSTEM_WINDOWS_GUI
+            3 => PeSubsystem::Console, // IMAGE_SUBSYSTEM_WINDOWS_CUI
+            other => PeSubsystem::Other(other),
+        };
+        PeInspectionResult::Valid(sub)
+    } else {
+        PeInspectionResult::Malformed
+    }
+}
+
 fn format_file_size(bytes: u64) -> String {
     let mb = bytes as f64 / (1024.0 * 1024.0);
     if mb >= 1024.0 {
@@ -88,7 +173,6 @@ fn format_file_size(bytes: u64) -> String {
 pub fn clean_game_name(raw: &str) -> String {
     let mut cleaned = raw.to_string();
 
-    // Strip common release group suffixes
     let repacks = [
         "-steamrip",
         "_steamrip",
@@ -109,7 +193,6 @@ pub fn clean_game_name(raw: &str) -> String {
         }
     }
 
-    // Strip architecture/build suffixes
     let suffixes = [
         "-win64-shipping",
         "-wingdk-shipping",
@@ -132,7 +215,6 @@ pub fn clean_game_name(raw: &str) -> String {
         }
     }
 
-    // Replace delimiters with spaces
     let mut result = String::new();
     let chars: Vec<char> = cleaned.chars().collect();
     for (i, &c) in chars.iter().enumerate() {
@@ -149,7 +231,6 @@ pub fn clean_game_name(raw: &str) -> String {
         }
     }
 
-    // Collapse spaces and capitalize
     let words: Vec<String> = result
         .split_whitespace()
         .map(|w| {
@@ -212,6 +293,7 @@ struct RawCandidate {
     size_bytes: u64,
     depth: usize,
     dir: PathBuf,
+    pe_result: PeInspectionResult,
 }
 
 pub fn scan_folder_for_game(folder_path: &Path) -> ScanFolderResult {
@@ -251,8 +333,7 @@ pub fn scan_folder_for_game(folder_path: &Path) -> ScanFolderResult {
                 }
                 let rel = entry.path().strip_prefix(folder_path).unwrap_or(entry.path());
                 let rel_str = rel.to_string_lossy().to_lowercase().replace('\\', "/");
-                if rel_str.contains("engine/extras") || rel_str.contains("engine/binaries/thirdparty")
-                {
+                if rel_str.contains("engine/extras") || rel_str.contains("engine/binaries/thirdparty") {
                     return false;
                 }
             }
@@ -267,14 +348,22 @@ pub fn scan_folder_for_game(folder_path: &Path) -> ScanFolderResult {
         }
 
         let path = entry.path();
+        let parent_dir = path.parent().unwrap_or(folder_path).to_path_buf();
+        let file_name = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_string();
+
+        // 1. Cache sibling entry during the initial traversal (no redundant fs::read_dir!)
+        dir_entries_cache
+            .entry(parent_dir.clone())
+            .or_default()
+            .push(file_name.clone());
+
         if path.is_file() {
             if let Some(ext) = path.extension().and_then(|s| s.to_str()) {
                 if ext.eq_ignore_ascii_case("exe") {
-                    let file_name = path
-                        .file_name()
-                        .and_then(|s| s.to_str())
-                        .unwrap_or("")
-                        .to_string();
                     let file_name_lower = file_name.to_lowercase();
 
                     if !is_ignored_exe(&file_name_lower) {
@@ -285,19 +374,8 @@ pub fn scan_folder_for_game(folder_path: &Path) -> ScanFolderResult {
                             .to_string_lossy()
                             .to_string();
 
-                        let parent_dir = path.parent().unwrap_or(folder_path).to_path_buf();
-
-                        // Cache sibling entries for scoring
-                        dir_entries_cache.entry(parent_dir.clone()).or_insert_with(|| {
-                            if let Ok(entries) = fs::read_dir(&parent_dir) {
-                                entries
-                                    .filter_map(|e| e.ok())
-                                    .map(|e| e.file_name().to_string_lossy().to_string())
-                                    .collect()
-                            } else {
-                                Vec::new()
-                            }
-                        });
+                        // 2. Validate PE Header
+                        let pe_result = inspect_pe_header(path);
 
                         raw_candidates.push(RawCandidate {
                             full_path: path.to_path_buf(),
@@ -306,6 +384,7 @@ pub fn scan_folder_for_game(folder_path: &Path) -> ScanFolderResult {
                             size_bytes,
                             depth: entry.depth(),
                             dir: parent_dir,
+                            pe_result,
                         });
                     }
                 }
@@ -447,6 +526,33 @@ fn calculate_score(
             if s_lower.ends_with("_data") {
                 score += 50;
             }
+        }
+    }
+
+    // 5. PE Subsystem consideration:
+    // Bonus for GUI subsystem.
+    // Do NOT automatically reject console subsystem (some legitimate games like Roguelikes/Dwarf Fortress use console),
+    // but penalize tiny console binaries that are likely CLI helper scripts.
+    // Distinguish malformed/DLL files from files that are locked/inaccessible due to running anti-cheat/OS locks.
+    match item.pe_result {
+        PeInspectionResult::Valid(PeSubsystem::Gui) => {
+            score += 30;
+        }
+        PeInspectionResult::Valid(PeSubsystem::Console) => {
+            if size_mb < 2.0 {
+                score -= 20;
+            }
+        }
+        PeInspectionResult::Valid(PeSubsystem::Other(_)) => {
+            score -= 10;
+        }
+        PeInspectionResult::Inaccessible => {
+            // File could not be opened/read (e.g. locked by running process, permission restriction).
+            // Do NOT apply penalty to avoid false negatives for protected/active games.
+        }
+        PeInspectionResult::Malformed => {
+            // Definitively corrupt, wrong DOS/PE magic, out-of-bounds header, or is a DLL
+            score -= 100;
         }
     }
 

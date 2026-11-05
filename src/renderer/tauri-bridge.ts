@@ -130,42 +130,65 @@ export const tauriGameHub: GameHubAPI = {
   onGameRunningChanged: (
     callback: (data: { gameId: string; isRunning: boolean; playTime: number; lastPlayed?: string }) => void
   ) => {
-    let unlisten: (() => void) | null = null;
+    let active = true;
+    let unlistenFn: (() => void) | null = null;
+
     listen<{ gameId: string; isRunning: boolean; playTime: number; lastPlayed?: string }>(
       'game:running-changed',
-      (event) => callback(event.payload)
+      (event) => {
+        if (active) callback(event.payload);
+      }
     ).then((fn) => {
-      unlisten = fn;
+      if (!active) {
+        fn();
+      } else {
+        unlistenFn = fn;
+      }
     });
 
     return () => {
-      if (unlisten) unlisten();
+      active = false;
+      if (unlistenFn) unlistenFn();
     };
   },
 
   onSystemMetricsUpdate: (callback: (metrics: SystemMetrics) => void) => {
-    let unlisten: (() => void) | null = null;
+    let active = true;
+    let unlistenFn: (() => void) | null = null;
+
     listen<SystemMetrics>('system:metrics-updated', (event) => {
-      callback(event.payload);
+      if (active) callback(event.payload);
     }).then((fn) => {
-      unlisten = fn;
+      if (!active) {
+        fn();
+      } else {
+        unlistenFn = fn;
+      }
     });
 
     return () => {
-      if (unlisten) unlisten();
+      active = false;
+      if (unlistenFn) unlistenFn();
     };
   },
 
   onRamCleaned: (callback: (data: { message: string }) => void) => {
-    let unlisten: (() => void) | null = null;
+    let active = true;
+    let unlistenFn: (() => void) | null = null;
+
     listen<{ message: string }>('system:ram-cleaned', (event) => {
-      callback(event.payload);
+      if (active) callback(event.payload);
     }).then((fn) => {
-      unlisten = fn;
+      if (!active) {
+        fn();
+      } else {
+        unlistenFn = fn;
+      }
     });
 
     return () => {
-      if (unlisten) unlisten();
+      active = false;
+      if (unlistenFn) unlistenFn();
     };
   },
 };
