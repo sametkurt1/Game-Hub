@@ -12,8 +12,8 @@ use crate::models::{
 #[cfg(windows)]
 unsafe fn query_dxgi_primary_gpu() -> Option<(String, u64)> {
     use std::mem::size_of;
-    use windows_sys::Win32::Foundation::{HMODULE, LUID};
-    use windows_sys::Win32::System::LibraryLoader::{FreeLibrary, GetProcAddress, LoadLibraryA};
+    use windows_sys::Win32::Foundation::{FreeLibrary, HMODULE, LUID};
+    use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryA};
 
     let dxgi_module: HMODULE = LoadLibraryA(b"dxgi.dll\0".as_ptr());
     if dxgi_module.is_null() {

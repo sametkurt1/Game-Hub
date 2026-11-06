@@ -1,3 +1,4 @@
+pub mod cover_validator;
 pub mod database;
 pub mod memory;
 pub mod metadata;

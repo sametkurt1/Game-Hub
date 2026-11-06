@@ -13,7 +13,7 @@ mod win_impl {
         TOKEN_PRIVILEGES, TOKEN_QUERY,
     };
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleA;
-    use windows_sys::Win32::System::Memory::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     use windows_sys::Win32::System::ProcessStatus::EmptyWorkingSet;
     use windows_sys::Win32::System::Threading::{
         GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_INFORMATION,

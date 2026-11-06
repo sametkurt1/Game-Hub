@@ -167,7 +167,11 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({ isOpen, onClose, set
     try {
       const res = await window.gameHub.selectCoverImage();
       if (!res.canceled && res.filePath) {
-        setCoverUrl(res.filePath);
+        const coverId = `custom_${Date.now()}`;
+        const relativeCover = await window.gameHub.setCustomCoverForGame(coverId, res.filePath);
+        if (relativeCover) {
+          setCoverUrl(relativeCover);
+        }
       }
     } catch (err) {
       console.warn('Cover selection error:', err);

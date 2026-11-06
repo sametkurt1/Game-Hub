@@ -88,7 +88,7 @@ pub async fn add_game(
         is_running: Some(false),
     };
 
-    Ok(state.db.add_game(new_game))
+    state.db.add_game(new_game).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -96,18 +96,18 @@ pub fn update_game(
     id: String,
     updates: serde_json::Value,
     state: State<'_, AppState>,
-) -> Option<Game> {
-    state.db.update_game(&id, updates)
+) -> Result<Game, String> {
+    state.db.update_game(&id, updates).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn delete_game(id: String, state: State<'_, AppState>) -> bool {
-    state.db.delete_game(&id)
+pub fn delete_game(id: String, state: State<'_, AppState>) -> Result<bool, String> {
+    state.db.delete_game(&id).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn toggle_favorite(id: String, state: State<'_, AppState>) -> Option<Game> {
-    state.db.toggle_favorite(&id)
+pub fn toggle_favorite(id: String, state: State<'_, AppState>) -> Result<Game, String> {
+    state.db.toggle_favorite(&id).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -200,12 +200,14 @@ pub fn verify_game_exe(id: String, state: State<'_, AppState>) -> bool {
     };
 
     let exists = Path::new(&game.exe_path).exists();
-    let _ = state.db.update_game(
+    if let Err(e) = state.db.update_game(
         &id,
         serde_json::json!({
             "isAvailable": exists
         }),
-    );
+    ) {
+        eprintln!("[Games] Failed to update isAvailable for game {}: {}", id, e);
+    }
 
     exists
 }

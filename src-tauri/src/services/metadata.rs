@@ -220,6 +220,10 @@ impl MetadataService {
     }
 
     pub async fn download_cover(&self, game_id: &str, image_url: &str) -> Option<String> {
+        if !crate::services::cover_validator::is_valid_game_id(game_id) {
+            return None;
+        }
+
         let resp = self.client.get(image_url).send().await.ok()?;
         if !resp.status().is_success() {
             return None;
@@ -230,6 +234,7 @@ impl MetadataService {
             return None;
         }
 
+        let _ = fs::create_dir_all(&self.covers_dir);
         let file_name = format!("{}.jpg", game_id);
         let dest = self.covers_dir.join(&file_name);
         fs::write(&dest, &bytes).ok()?;
@@ -238,19 +243,52 @@ impl MetadataService {
     }
 
     pub fn copy_custom_cover(&self, game_id: &str, source_path: &Path) -> Option<String> {
-        if !source_path.exists() {
+        if !crate::services::cover_validator::is_valid_game_id(game_id) {
             return None;
         }
 
-        let ext = source_path
+        let actual_source = if source_path.exists() {
+            source_path.to_path_buf()
+        } else if let Some(file_name) = source_path.file_name() {
+            let in_covers = self.covers_dir.join(file_name);
+            if in_covers.exists() {
+                in_covers
+            } else {
+                return None;
+            }
+        } else {
+            return None;
+        };
+
+        if !actual_source.is_file() {
+            return None;
+        }
+
+        let ext = actual_source
             .extension()
             .and_then(|e| e.to_str())
-            .unwrap_or("jpg");
+            .unwrap_or("jpg")
+            .to_lowercase();
 
+        let allowed_exts = ["jpg", "jpeg", "png", "webp", "gif", "ico", "avif"];
+        if !allowed_exts.contains(&ext.as_str()) {
+            return None;
+        }
+
+        let _ = fs::create_dir_all(&self.covers_dir);
         let file_name = format!("{}.{}", game_id, ext);
         let dest = self.covers_dir.join(&file_name);
 
-        fs::copy(source_path, dest).ok()?;
+        let is_same_file = actual_source == dest
+            || match (fs::canonicalize(&actual_source), fs::canonicalize(&dest)) {
+                (Ok(s), Ok(d)) => s == d,
+                _ => false,
+            };
+
+        if !is_same_file {
+            fs::copy(&actual_source, &dest).ok()?;
+        }
+
         Some(format!("covers/{}", file_name))
     }
 }

@@ -230,7 +230,9 @@ impl ProcessService {
                             "lastPlayed": last_played_iso,
                             "isRunning": false
                         });
-                        db.update_game(&gid, updates);
+                        if let Err(e) = db.update_game(&gid, updates) {
+                            eprintln!("[Process] Failed to save final game playtime to database: {}", e);
+                        }
 
                         let _ = app_clone.emit(
                             "game:running-changed",
@@ -255,7 +257,9 @@ impl ProcessService {
                                 "playTime": current_time,
                                 "isRunning": true
                             });
-                            db.update_game(&gid, updates);
+                            if let Err(e) = db.update_game(&gid, updates) {
+                                eprintln!("[Process] Failed to save periodic game playtime to database: {}", e);
+                            }
 
                             let _ = app_clone.emit(
                                 "game:running-changed",

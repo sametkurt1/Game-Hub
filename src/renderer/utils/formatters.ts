@@ -53,11 +53,12 @@ export function formatLastPlayed(isoDate: string | null): string {
  * Resolves cover path into web url or local gamehub-cover protocol
  */
 export function getCoverImageUrl(coverPath: string | null | undefined): string | null {
-  if (!coverPath) return null;
+  if (!coverPath || !coverPath.trim()) return null;
   if (coverPath.startsWith('http://') || coverPath.startsWith('https://')) {
     return coverPath;
   }
-  return `gamehub-cover://local/${encodeURIComponent(coverPath)}`;
+  const normalized = coverPath.replace(/\\/g, '/').replace(/^\/+/, '');
+  return `gamehub-cover://local/${encodeURIComponent(normalized)}`;
 }
 
 /**

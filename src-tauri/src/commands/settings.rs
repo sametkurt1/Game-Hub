@@ -12,8 +12,8 @@ pub fn get_settings(state: State<'_, AppState>) -> AppSettings {
 pub fn update_settings(
     settings: serde_json::Value,
     state: State<'_, AppState>,
-) -> AppSettings {
-    state.db.update_settings(settings)
+) -> Result<AppSettings, String> {
+    state.db.update_settings(settings).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

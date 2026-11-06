@@ -50,7 +50,9 @@ export const EditGameModal: React.FC<EditGameModalProps> = ({
       const res = await window.gameHub.selectCoverImage();
       if (!res.canceled && res.filePath) {
         const localCached = await window.gameHub.setCustomCoverForGame(game.id, res.filePath);
-        setCoverPath(localCached || res.filePath);
+        if (localCached) {
+          setCoverPath(localCached);
+        }
       }
     } catch (err) {
       console.warn('Cover selection error:', err);

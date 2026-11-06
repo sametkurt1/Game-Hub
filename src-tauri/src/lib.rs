@@ -13,46 +13,69 @@ use crate::state::AppState;
 
 pub fn run() {
     let state = AppState::new();
-    let data_dir = state.db.data_dir();
+    let covers_dir = state.db.covers_dir();
+    let _ = fs::create_dir_all(&covers_dir);
     let telemetry_arc = Arc::clone(&state.telemetry);
 
     tauri::Builder::default()
         .manage(state)
         .register_uri_scheme_protocol("gamehub-cover", move |_app, request| {
-            let uri_path = request.uri().path();
-            let decoded = urlencoding::decode(uri_path).unwrap_or_else(|_| uri_path.into());
-            let clean_subpath = decoded.trim_start_matches('/');
+            let error_response = |status: StatusCode, msg: &'static [u8]| -> Response<Vec<u8>> {
+                Response::builder()
+                    .status(status)
+                    .header(header::CONTENT_TYPE, "text/plain")
+                    .header("X-Content-Type-Options", "nosniff")
+                    .body(msg.to_vec())
+                    .unwrap_or_else(|_| Response::new(msg.to_vec()))
+            };
 
-            // Look up in data directory (e.g. "covers/game_123.jpg")
-            let file_path = data_dir.join(clean_subpath);
-
-            if file_path.exists() && file_path.is_file() {
-                if let Ok(bytes) = fs::read(&file_path) {
-                    let ext = file_path
-                        .extension()
-                        .and_then(|e| e.to_str())
-                        .unwrap_or("jpg")
-                        .to_lowercase();
-
-                    let mime = match ext.as_str() {
-                        "png" => "image/png",
-                        "webp" => "image/webp",
-                        "gif" => "image/gif",
-                        _ => "image/jpeg",
-                    };
-
-                    return Response::builder()
-                        .status(StatusCode::OK)
-                        .header(header::CONTENT_TYPE, mime)
-                        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
-                        .body(bytes);
-                }
+            // 1. Only allow GET and HEAD methods
+            if request.method() != tauri::http::Method::GET && request.method() != tauri::http::Method::HEAD {
+                return error_response(StatusCode::METHOD_NOT_ALLOWED, b"Method Not Allowed");
             }
 
-            Response::builder()
-                .status(StatusCode::NOT_FOUND)
-                .header(header::CONTENT_TYPE, "text/plain")
-                .body(b"Image Not Found".to_vec())
+            // 2. Validate and resolve cover using shared production validator
+            let validated = match crate::services::cover_validator::validate_and_resolve_cover(
+                request.uri().path(),
+                &covers_dir,
+            ) {
+                Ok(v) => v,
+                Err(crate::services::cover_validator::CoverValidationError::BadRequest(msg)) => {
+                    return error_response(StatusCode::BAD_REQUEST, msg.as_bytes());
+                }
+                Err(crate::services::cover_validator::CoverValidationError::Forbidden(msg)) => {
+                    return error_response(StatusCode::FORBIDDEN, msg.as_bytes());
+                }
+                Err(crate::services::cover_validator::CoverValidationError::NotFound(msg)) => {
+                    return error_response(StatusCode::NOT_FOUND, msg.as_bytes());
+                }
+                Err(crate::services::cover_validator::CoverValidationError::InternalError(msg)) => {
+                    return error_response(StatusCode::INTERNAL_SERVER_ERROR, msg.as_bytes());
+                }
+            };
+
+            // 3. Handle HEAD request
+            if request.method() == tauri::http::Method::HEAD {
+                return Response::builder()
+                    .status(StatusCode::OK)
+                    .header(header::CONTENT_TYPE, validated.mime_type)
+                    .header("X-Content-Type-Options", "nosniff")
+                    .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                    .body(Vec::new())
+                    .unwrap_or_else(|_| Response::new(Vec::new()));
+            }
+
+            // 4. Read regular file bytes and return response
+            match fs::read(&validated.canonical_path) {
+                Ok(bytes) => Response::builder()
+                    .status(StatusCode::OK)
+                    .header(header::CONTENT_TYPE, validated.mime_type)
+                    .header("X-Content-Type-Options", "nosniff")
+                    .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                    .body(bytes)
+                    .unwrap_or_else(|_| error_response(StatusCode::INTERNAL_SERVER_ERROR, b"Failed to build response")),
+                Err(_) => error_response(StatusCode::INTERNAL_SERVER_ERROR, b"Error reading file"),
+            }
         })
         .setup(move |app| {
             let app_handle = app.handle().clone();
