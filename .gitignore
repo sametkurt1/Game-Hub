@@ -1,19 +1,13 @@
 # Dependencies
 node_modules/
-.pnp
-.pnp.js
 
 # Build & outputs
 dist/
-dist-electron/
 release/
+/target/
 src-tauri/target/
-build/
-out/
-.next/
-.nuxt/
-coverage/
-.cache/
+src-tauri/gen/schemas/
+**/*.rs.bk
 
 # Portable & Dev Data
 .dev-data/
@@ -41,8 +35,5 @@ id_rsa*
 # Logs & temporary files
 *.log
 npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
 .DS_Store
 Thumbs.db

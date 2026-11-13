@@ -5,7 +5,7 @@ pub mod win_impl {
     use std::path::Path;
     use std::ptr;
     use windows_sys::Win32::Foundation::{
-        CloseHandle, BOOL, FALSE, HANDLE, INVALID_HANDLE_VALUE,
+        CloseHandle, FALSE, HANDLE, INVALID_HANDLE_VALUE,
     };
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, QueryInformationJobObject,
@@ -44,19 +44,6 @@ pub mod win_impl {
 
         pub fn handle(&self) -> HANDLE {
             self.0
-        }
-
-        /// Relinquishes ownership of the underlying HANDLE without closing it.
-        pub fn into_raw(mut self) -> HANDLE {
-            let h = self.0;
-            self.0 = ptr::null_mut();
-            std::mem::forget(self);
-            h
-        }
-
-        /// Legacy alias for into_raw
-        pub fn take(self) -> HANDLE {
-            self.into_raw()
         }
     }
 

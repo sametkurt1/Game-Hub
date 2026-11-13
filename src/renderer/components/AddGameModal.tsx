@@ -466,6 +466,8 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({ isOpen, onClose, set
                   <img
                     src={getCoverImageUrl(coverUrl) || ''}
                     alt="Kapak önizleme"
+                    loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-cover"
                   />
                 ) : (

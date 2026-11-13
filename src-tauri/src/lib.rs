@@ -6,17 +6,28 @@ pub mod state;
 use std::fs;
 use std::sync::Arc;
 use tauri::http::{header, Response, StatusCode};
-use tauri::Manager;
 
 use crate::services::telemetry::TelemetryService;
 use crate::state::AppState;
 
 pub fn run() {
+    run_with_start_time(std::time::Instant::now());
+}
+
+pub fn run_with_start_time(t_start: std::time::Instant) {
+    let t_state_start = std::time::Instant::now();
     let state = AppState::new();
+    #[cfg(debug_assertions)]
+    eprintln!(
+        "[STARTUP-PROFILE] AppState ready in {:?} (total since main={:?})",
+        t_state_start.elapsed(),
+        t_start.elapsed()
+    );
     let covers_dir = state.db.covers_dir();
     let _ = fs::create_dir_all(&covers_dir);
     let telemetry_arc = Arc::clone(&state.telemetry);
 
+    let t_builder_start = std::time::Instant::now();
     tauri::Builder::default()
         .manage(state)
         .register_uri_scheme_protocol("gamehub-cover", move |_app, request| {
@@ -49,9 +60,6 @@ pub fn run() {
                 Err(crate::services::cover_validator::CoverValidationError::NotFound(msg)) => {
                     return error_response(StatusCode::NOT_FOUND, msg.as_bytes());
                 }
-                Err(crate::services::cover_validator::CoverValidationError::InternalError(msg)) => {
-                    return error_response(StatusCode::INTERNAL_SERVER_ERROR, msg.as_bytes());
-                }
             };
 
             // 3. Handle HEAD request
@@ -61,6 +69,7 @@ pub fn run() {
                     .header(header::CONTENT_TYPE, validated.mime_type)
                     .header("X-Content-Type-Options", "nosniff")
                     .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                    .header(header::CACHE_CONTROL, "public, max-age=31536000, immutable")
                     .body(Vec::new())
                     .unwrap_or_else(|_| Response::new(Vec::new()));
             }
@@ -72,14 +81,27 @@ pub fn run() {
                     .header(header::CONTENT_TYPE, validated.mime_type)
                     .header("X-Content-Type-Options", "nosniff")
                     .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                    .header(header::CACHE_CONTROL, "public, max-age=31536000, immutable")
                     .body(bytes)
                     .unwrap_or_else(|_| error_response(StatusCode::INTERNAL_SERVER_ERROR, b"Failed to build response")),
                 Err(_) => error_response(StatusCode::INTERNAL_SERVER_ERROR, b"Error reading file"),
             }
         })
         .setup(move |app| {
+            #[cfg(debug_assertions)]
+            eprintln!(
+                "[STARTUP-PROFILE] .setup() hook reached in {:?} (total since main={:?})",
+                t_builder_start.elapsed(),
+                t_start.elapsed()
+            );
             let app_handle = app.handle().clone();
             TelemetryService::start_background_loop(telemetry_arc, app_handle);
+            #[cfg(debug_assertions)]
+            eprintln!(
+                "[STARTUP-PROFILE] .setup() completed in {:?} (total since main={:?})",
+                t_builder_start.elapsed(),
+                t_start.elapsed()
+            );
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

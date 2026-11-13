@@ -36,6 +36,8 @@ const RecentGameItem: React.FC<{
             alt={game.name}
             onError={() => setImgError(true)}
             className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+            loading="lazy"
+            decoding="async"
           />
         ) : (
           <div className={`w-full h-full bg-gradient-to-br ${gradientClass} flex items-center justify-center`}>

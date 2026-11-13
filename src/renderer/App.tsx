@@ -3,14 +3,26 @@ import { Game, AppSettings, SortOption, FilterOption, GameMetadata } from '../ty
 import { Navbar } from './components/Navbar';
 import { RecentGames } from './components/RecentGames';
 import { GameGrid } from './components/GameGrid';
-import { AddGameModal } from './components/AddGameModal';
-import { GameDetailModal } from './components/GameDetailModal';
-import { EditGameModal } from './components/EditGameModal';
-import { SettingsModal } from './components/SettingsModal';
 import { ContextMenu } from './components/ContextMenu';
 import { ToastContainer, ToastMessage } from './components/Toast';
-import { SystemDashboard } from './components/SystemDashboard';
 import { ErrorBoundary } from './components/ErrorBoundary';
+
+// Lazy-loaded heavy components (deferred from critical startup path)
+const AddGameModal = React.lazy(() =>
+  import('./components/AddGameModal').then((m) => ({ default: m.AddGameModal }))
+);
+const GameDetailModal = React.lazy(() =>
+  import('./components/GameDetailModal').then((m) => ({ default: m.GameDetailModal }))
+);
+const EditGameModal = React.lazy(() =>
+  import('./components/EditGameModal').then((m) => ({ default: m.EditGameModal }))
+);
+const SettingsModal = React.lazy(() =>
+  import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
+);
+const SystemDashboard = React.lazy(() =>
+  import('./components/SystemDashboard').then((m) => ({ default: m.SystemDashboard }))
+);
 
 const App: React.FC = () => {
   const [games, setGames] = useState<Game[]>([]);
@@ -65,7 +77,21 @@ const App: React.FC = () => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
-  // Load Initial Data
+  // Load Initial Data (Parallelized with Promise.all to avoid IPC waterfalls)
+  const loadInitialData = useCallback(async () => {
+    try {
+      if (!window.gameHub) return;
+      const [loadedGames, loadedSettings] = await Promise.all([
+        window.gameHub.getGames(),
+        window.gameHub.getSettings(),
+      ]);
+      setGames(loadedGames);
+      setSettings(loadedSettings);
+    } catch (err) {
+      console.error('Failed to load initial data:', err);
+    }
+  }, []);
+
   const loadGames = useCallback(async () => {
     try {
       if (window.gameHub) {
@@ -89,8 +115,7 @@ const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    loadGames();
-    loadSettings();
+    loadInitialData();
 
     // Listen to real-time process monitoring events
     if (window.gameHub) {
@@ -133,7 +158,7 @@ const App: React.FC = () => {
         if (unsubRam) unsubRam();
       };
     }
-  }, [loadGames, loadSettings, addToast]);
+  }, [loadInitialData, addToast]);
 
   // Actions
   const handleLaunchGame = async (gameId: string) => {
@@ -411,7 +436,9 @@ const App: React.FC = () => {
       <main className="flex-1 min-h-0 flex flex-col overflow-y-auto overflow-x-hidden">
         {activeFilter === 'system' ? (
           <ErrorBoundary fallbackTitle="Sistem Monitörü Yüklenemedi">
-            <SystemDashboard onNotify={(msg) => addToast('success', msg, '⚡ Sistem & RAM')} />
+            <React.Suspense fallback={<div className="flex-1 flex items-center justify-center text-slate-500">Yükleniyor...</div>}>
+              <SystemDashboard onNotify={(msg) => addToast('success', msg, '⚡ Sistem & RAM')} />
+            </React.Suspense>
           </ErrorBoundary>
         ) : (
           <>
@@ -440,46 +467,56 @@ const App: React.FC = () => {
         )}
       </main>
 
-      {/* Modals */}
-      <AddGameModal
-        isOpen={isAddModalOpen}
-        onClose={() => setIsAddModalOpen(false)}
-        settings={settings}
-        onSave={handleAddGame}
-      />
+      {/* Lazy-loaded Modals wrapped in Suspense (deferred from startup bundle) */}
+      <React.Suspense fallback={null}>
+        {isAddModalOpen && (
+          <AddGameModal
+            isOpen={isAddModalOpen}
+            onClose={() => setIsAddModalOpen(false)}
+            settings={settings}
+            onSave={handleAddGame}
+          />
+        )}
 
-      <GameDetailModal
-        game={selectedGameForDetail}
-        isOpen={!!selectedGameForDetail}
-        onClose={() => setSelectedGameForDetail(null)}
-        onLaunch={handleLaunchGame}
-        onOpenFolder={handleOpenFolder}
-        onShowExe={handleShowExe}
-        onToggleFavorite={handleToggleFavorite}
-        onEdit={(game) => {
-          setSelectedGameForDetail(null);
-          setSelectedGameForEdit(game);
-        }}
-        onDelete={handleDeleteGame}
-        onChangeCover={handleChangeCover}
-        onRelocateExe={handleRelocateExe}
-      />
+        {selectedGameForDetail && (
+          <GameDetailModal
+            game={selectedGameForDetail}
+            isOpen={!!selectedGameForDetail}
+            onClose={() => setSelectedGameForDetail(null)}
+            onLaunch={handleLaunchGame}
+            onOpenFolder={handleOpenFolder}
+            onShowExe={handleShowExe}
+            onToggleFavorite={handleToggleFavorite}
+            onEdit={(game) => {
+              setSelectedGameForDetail(null);
+              setSelectedGameForEdit(game);
+            }}
+            onDelete={handleDeleteGame}
+            onChangeCover={handleChangeCover}
+            onRelocateExe={handleRelocateExe}
+          />
+        )}
 
-      <EditGameModal
-        game={selectedGameForEdit}
-        isOpen={!!selectedGameForEdit}
-        onClose={() => setSelectedGameForEdit(null)}
-        onSave={handleUpdateGame}
-      />
+        {selectedGameForEdit && (
+          <EditGameModal
+            game={selectedGameForEdit}
+            isOpen={!!selectedGameForEdit}
+            onClose={() => setSelectedGameForEdit(null)}
+            onSave={handleUpdateGame}
+          />
+        )}
 
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-        settings={settings}
-        onUpdateSettings={handleUpdateSettings}
-        onOpenDataFolder={handleOpenDataFolder}
-        onTrimMemory={handleTrimMemory}
-      />
+        {isSettingsOpen && (
+          <SettingsModal
+            isOpen={isSettingsOpen}
+            onClose={() => setIsSettingsOpen(false)}
+            settings={settings}
+            onUpdateSettings={handleUpdateSettings}
+            onOpenDataFolder={handleOpenDataFolder}
+            onTrimMemory={handleTrimMemory}
+          />
+        )}
+      </React.Suspense>
 
       {/* Custom Context Menu */}
       <ContextMenu

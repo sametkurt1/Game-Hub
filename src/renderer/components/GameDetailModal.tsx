@@ -70,6 +70,8 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
             <img
               src={coverUrl}
               alt=""
+              loading="lazy"
+              decoding="async"
               className="w-full h-full object-cover filter blur-xl opacity-40 scale-110"
             />
           ) : (
@@ -97,6 +99,8 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
                   src={coverUrl}
                   alt={game.name}
                   onError={() => setImgError(true)}
+                  loading="lazy"
+                  decoding="async"
                   className="w-full h-full object-cover"
                 />
               ) : (

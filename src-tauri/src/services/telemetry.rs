@@ -11,7 +11,6 @@ use crate::models::{
 
 #[cfg(windows)]
 unsafe fn query_dxgi_primary_gpu() -> Option<(String, u64)> {
-    use std::mem::size_of;
     use windows_sys::Win32::Foundation::{FreeLibrary, HMODULE, LUID};
     use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryA};
 
@@ -108,42 +107,45 @@ pub struct TelemetryService {
     cached_disks: Mutex<Option<(Instant, Vec<DiskTelemetry>)>>,
     latest_snapshot: Mutex<Option<(Instant, SystemMetrics)>>,
     has_nvidia: AtomicBool,
-    dxgi_gpu_info: Option<(String, u64)>,
+    dxgi_gpu_info: std::sync::OnceLock<Option<(String, u64)>>,
     subscribed: AtomicBool,
 }
 
 impl TelemetryService {
     pub fn new() -> Self {
-        let mut system = System::new_all();
-        system.refresh_all();
-
-        let physical_cores = system.physical_core_count().unwrap_or_else(|| {
-            std::thread::available_parallelism()
-                .map(|p| p.get())
-                .unwrap_or(4)
-        });
-
-        #[cfg(windows)]
-        let dxgi_gpu_info = unsafe { query_dxgi_primary_gpu() };
-        #[cfg(not(windows))]
-        let dxgi_gpu_info = None;
-
-        let has_nvidia = if let Some((ref name, _)) = dxgi_gpu_info {
-            name.to_lowercase().contains("nvidia") || name.to_lowercase().contains("geforce")
-        } else {
-            false
-        };
+        let physical_cores = std::thread::available_parallelism()
+            .map(|p| p.get())
+            .unwrap_or(4);
 
         Self {
-            system: Mutex::new(system),
+            system: Mutex::new(System::new()),
             physical_cores,
             cached_gpu: Mutex::new(None),
             cached_disks: Mutex::new(None),
             latest_snapshot: Mutex::new(None),
-            has_nvidia: AtomicBool::new(has_nvidia),
-            dxgi_gpu_info,
+            has_nvidia: AtomicBool::new(false),
+            dxgi_gpu_info: std::sync::OnceLock::new(),
             subscribed: AtomicBool::new(false),
         }
+    }
+
+    fn get_or_init_dxgi_gpu_info(&self) -> Option<(String, u64)> {
+        self.dxgi_gpu_info
+            .get_or_init(|| {
+                #[cfg(windows)]
+                let info = unsafe { query_dxgi_primary_gpu() };
+                #[cfg(not(windows))]
+                let info = None;
+
+                if let Some((ref name, _)) = info {
+                    let lower = name.to_lowercase();
+                    if lower.contains("nvidia") || lower.contains("geforce") {
+                        self.has_nvidia.store(true, Ordering::SeqCst);
+                    }
+                }
+                info
+            })
+            .clone()
     }
 
     pub fn subscribe(&self) {
@@ -167,6 +169,8 @@ impl TelemetryService {
                 }
             }
         }
+
+        let dxgi_info = self.get_or_init_dxgi_gpu_info();
 
         // 2. If NVIDIA GPU detected, try getting detailed metrics via nvidia-smi
         if self.has_nvidia.load(Ordering::Relaxed) {
@@ -223,7 +227,7 @@ impl TelemetryService {
         }
 
         // 3. Fallback to native DXGI adapter info for AMD, Intel, or if nvidia-smi is unavailable
-        if let Some((ref name, vram_mb)) = self.dxgi_gpu_info {
+        if let Some((ref name, vram_mb)) = dxgi_info {
             let gpu = GpuTelemetry {
                 name: name.clone(),
                 usage_percent: 0.0,

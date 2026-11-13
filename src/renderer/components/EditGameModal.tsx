@@ -153,7 +153,13 @@ export const EditGameModal: React.FC<EditGameModalProps> = ({
             <div className="flex items-center gap-4 p-3 bg-slate-950/60 rounded-xl border border-slate-800/80">
               <div className="w-16 h-24 rounded-lg overflow-hidden bg-slate-900 border border-slate-800 shrink-0 flex items-center justify-center">
                 {displayCover ? (
-                  <img src={displayCover} alt="Cover" className="w-full h-full object-cover" />
+                  <img
+                    src={displayCover}
+                    alt="Cover"
+                    loading="lazy"
+                    decoding="async"
+                    className="w-full h-full object-cover"
+                  />
                 ) : (
                   <ImageIcon className="w-6 h-6 text-slate-600" />
                 )}

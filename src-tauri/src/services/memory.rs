@@ -20,8 +20,6 @@ mod win_impl {
         PROCESS_SET_QUOTA,
     };
 
-    const ERROR_NOT_ALL_ASSIGNED: u32 = 1300;
-
     type NtSetSystemInformationFn = unsafe extern "system" fn(
         system_information_class: i32,
         system_information: *const c_void,
@@ -156,7 +154,7 @@ mod win_impl {
             let mem_before = get_used_memory_bytes();
 
             let has_quota_priv = enable_privilege("SeIncreaseQuotaPrivilege");
-            let _has_profile_priv = enable_privilege("SeProfileSingleProcessPrivilege");
+            let _ = enable_privilege("SeProfileSingleProcessPrivilege");
 
             // 1. Purge Standby List and flush system file cache
             let standby_purged = purge_standby_list();

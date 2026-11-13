@@ -6,8 +6,6 @@ pub enum CoverValidationError {
     BadRequest(&'static str),
     Forbidden(&'static str),
     NotFound(&'static str),
-    #[allow(dead_code)]
-    InternalError(&'static str),
 }
 
 impl std::fmt::Display for CoverValidationError {
@@ -16,7 +14,6 @@ impl std::fmt::Display for CoverValidationError {
             Self::BadRequest(msg) => write!(f, "Bad Request: {}", msg),
             Self::Forbidden(msg) => write!(f, "Forbidden: {}", msg),
             Self::NotFound(msg) => write!(f, "Not Found: {}", msg),
-            Self::InternalError(msg) => write!(f, "Internal Error: {}", msg),
         }
     }
 }
