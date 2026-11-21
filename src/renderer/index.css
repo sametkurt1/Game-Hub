@@ -34,11 +34,17 @@
   background: rgba(139, 92, 246, 0.5);
 }
 
-/* Gaming glow utility */
+/* Gaming glow utility + off-screen virtualization for low RAM & instant scrolling */
 .glow-card {
   box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.7);
 }
 
 .glow-card:hover {
   box-shadow: 0 15px 35px -5px rgba(139, 92, 246, 0.25), 0 0 15px 1px rgba(99, 102, 241, 0.2);
+}
+
+.game-card-opt {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 340px;
+  contain: layout style paint;
 }

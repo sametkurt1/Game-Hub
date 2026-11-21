@@ -174,109 +174,123 @@ impl ProcessService {
             },
         );
 
-        // Start background watcher for this game process tree
+        // Start lightweight background watcher for this game process tree (128 KB stack)
         let active_map = Arc::clone(&self.active_games);
         let db = Arc::clone(&self.db);
         let gid = game_id.to_string();
         let app_clone = app.clone();
 
-        std::thread::spawn(move || {
-            let mut seconds_since_save = 0;
+        let _ = std::thread::Builder::new()
+            .name("game-watcher".into())
+            .stack_size(128 * 1024)
+            .spawn(move || {
+                let mut seconds_since_emit = 0u32;
+                let mut seconds_since_disk_save = 0u32;
 
-            loop {
-                std::thread::sleep(Duration::from_secs(1));
+                loop {
+                    std::thread::sleep(Duration::from_secs(1));
 
-                let mut active = active_map.lock().unwrap();
-                if let Some(game_state) = active.get_mut(&gid) {
-                    #[cfg(windows)]
-                    let is_still_running = {
-                        // Check if any tracked component (Job Object tree, direct child, or elevated handle) is still alive
-                        let job_alive = game_state
-                            .job_tracker
-                            .as_ref()
-                            .map_or(false, |trk| trk.active_process_count() > 0);
+                    let mut active = active_map.lock().unwrap();
+                    if let Some(game_state) = active.get_mut(&gid) {
+                        #[cfg(windows)]
+                        let is_still_running = {
+                            // Check if any tracked component (Job Object tree, direct child, or elevated handle) is still alive
+                            let job_alive = game_state
+                                .job_tracker
+                                .as_ref()
+                                .map_or(false, |trk| trk.active_process_count() > 0);
 
-                        let child_alive = game_state
-                            .child
-                            .as_mut()
-                            .map_or(false, |c| matches!(c.try_wait(), Ok(None)));
+                            let child_alive = game_state
+                                .child
+                                .as_mut()
+                                .map_or(false, |c| matches!(c.try_wait(), Ok(None)));
 
-                        let elev_alive = game_state.elevated_handle.as_ref().map_or(false, |elev| {
-                            use windows_sys::Win32::System::Threading::WaitForSingleObject;
-                            const WAIT_TIMEOUT: u32 = 0x00000102;
-                            unsafe { WaitForSingleObject(elev.handle(), 0) == WAIT_TIMEOUT }
-                        });
+                            let elev_alive = game_state.elevated_handle.as_ref().map_or(false, |elev| {
+                                use windows_sys::Win32::System::Threading::WaitForSingleObject;
+                                const WAIT_TIMEOUT: u32 = 0x00000102;
+                                unsafe { WaitForSingleObject(elev.handle(), 0) == WAIT_TIMEOUT }
+                            });
 
-                        job_alive || child_alive || elev_alive
-                    };
+                            job_alive || child_alive || elev_alive
+                        };
 
-                    #[cfg(not(windows))]
-                    let is_still_running = match game_state.child.as_mut().map(|c| c.try_wait()) {
-                        Some(Ok(None)) => true,
-                        _ => false,
-                    };
+                        #[cfg(not(windows))]
+                        let is_still_running = match game_state.child.as_mut().map(|c| c.try_wait()) {
+                            Some(Ok(None)) => true,
+                            _ => false,
+                        };
 
-                    if !is_still_running {
-                        // Process tree has exited
-                        let final_time = game_state.play_time;
-                        let last_played_iso = Utc::now().to_rfc3339();
+                        if !is_still_running {
+                            // Process tree has exited
+                            let final_time = game_state.play_time;
+                            let last_played_iso = Utc::now().to_rfc3339();
 
-                        active.remove(&gid);
-                        drop(active);
+                            active.remove(&gid);
+                            drop(active);
 
-                        // Save final state to database
-                        let updates = serde_json::json!({
-                            "playTime": final_time,
-                            "lastPlayed": last_played_iso,
-                            "isRunning": false
-                        });
-                        if let Err(e) = db.update_game(&gid, updates) {
-                            eprintln!("[Process] Failed to save final game playtime to database: {}", e);
-                        }
-
-                        let _ = app_clone.emit(
-                            "game:running-changed",
-                            &GameRunningChangedPayload {
-                                game_id: gid.clone(),
-                                is_running: false,
-                                play_time: final_time,
-                                last_played: Some(last_played_iso),
-                            },
-                        );
-                        break;
-                    } else {
-                        // Still running
-                        game_state.play_time += 1;
-                        let current_time = game_state.play_time;
-                        seconds_since_save += 1;
-
-                        // Broadcast playtime periodically (e.g. every 10s) to avoid UI thrashing
-                        if seconds_since_save >= 10 {
-                            seconds_since_save = 0;
+                            // Save final state to database
                             let updates = serde_json::json!({
-                                "playTime": current_time,
-                                "isRunning": true
+                                "playTime": final_time,
+                                "lastPlayed": last_played_iso,
+                                "isRunning": false
                             });
                             if let Err(e) = db.update_game(&gid, updates) {
-                                eprintln!("[Process] Failed to save periodic game playtime to database: {}", e);
+                                eprintln!("[Process] Failed to save final game playtime to database: {}", e);
                             }
 
                             let _ = app_clone.emit(
                                 "game:running-changed",
                                 &GameRunningChangedPayload {
                                     game_id: gid.clone(),
-                                    is_running: true,
-                                    play_time: current_time,
-                                    last_played: None,
+                                    is_running: false,
+                                    play_time: final_time,
+                                    last_played: Some(last_played_iso),
                                 },
                             );
+                            break;
+                        } else {
+                            // Still running
+                            game_state.play_time += 1;
+                            let current_time = game_state.play_time;
+                            seconds_since_emit += 1;
+                            seconds_since_disk_save += 1;
+
+                            // Persist to disk every 60s (instead of 10s) to minimize SSD writes & JSON churn
+                            if seconds_since_disk_save >= 60 {
+                                seconds_since_disk_save = 0;
+                                drop(active);
+                                let updates = serde_json::json!({
+                                    "playTime": current_time,
+                                    "isRunning": true
+                                });
+                                if let Err(e) = db.update_game(&gid, updates) {
+                                    eprintln!("[Process] Failed to save periodic game playtime to database: {}", e);
+                                }
+                            } else {
+                                drop(active);
+                            }
+
+                            // Emit UI playtime update every 10s only when WebView is active/visible
+                            if seconds_since_emit >= 10 {
+                                seconds_since_emit = 0;
+                                if !crate::services::memory::is_webview_suspended() {
+                                    let _ = app_clone.emit(
+                                        "game:running-changed",
+                                        &GameRunningChangedPayload {
+                                            game_id: gid.clone(),
+                                            is_running: true,
+                                            play_time: current_time,
+                                            last_played: None,
+                                        },
+                                    );
+                                }
+                            }
                         }
+                    } else {
+                        break;
                     }
-                } else {
-                    break;
                 }
-            }
-        });
+            });
 
         LaunchGameResult {
             success: true,

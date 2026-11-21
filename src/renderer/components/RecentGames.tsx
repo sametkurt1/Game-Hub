@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { History, Play, Gamepad2 } from 'lucide-react';
 import { Game } from '../../types/game';
 import { formatLastPlayed, getCoverImageUrl, getGradientForName } from '../utils/formatters';
@@ -74,12 +74,16 @@ const RecentGameItem: React.FC<{
   );
 };
 
-export const RecentGames: React.FC<RecentGamesProps> = ({ games, onLaunch, onSelect }) => {
+export const RecentGames = React.memo<RecentGamesProps>(({ games, onLaunch, onSelect }) => {
   // Filter games that have been played, sort by lastPlayed desc, take top 6
-  const recentList = games
-    .filter((g) => g.lastPlayed !== null)
-    .sort((a, b) => new Date(b.lastPlayed!).getTime() - new Date(a.lastPlayed!).getTime())
-    .slice(0, 6);
+  const recentList = useMemo(
+    () =>
+      games
+        .filter((g) => g.lastPlayed !== null)
+        .sort((a, b) => new Date(b.lastPlayed!).getTime() - new Date(a.lastPlayed!).getTime())
+        .slice(0, 6),
+    [games]
+  );
 
   if (recentList.length === 0) return null;
 
@@ -104,4 +108,4 @@ export const RecentGames: React.FC<RecentGamesProps> = ({ games, onLaunch, onSel
       </div>
     </div>
   );
-};
+});

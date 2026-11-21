@@ -72,7 +72,7 @@ export const GameCard = React.memo<GameCardProps>(
       onClick={handleClick}
       onDoubleClick={handleDoubleClick}
       onContextMenu={(e) => onContextMenu(e, game)}
-      className="group relative flex flex-col bg-slate-900/80 hover:bg-slate-800/80 border border-slate-800/80 hover:border-violet-500/50 rounded-2xl overflow-hidden transition-all duration-300 transform hover:-translate-y-1.5 glow-card cursor-pointer select-none"
+      className="game-card-opt group relative flex flex-col bg-slate-900/80 hover:bg-slate-800/80 border border-slate-800/80 hover:border-violet-500/50 rounded-2xl overflow-hidden transition-[transform,background-color,border-color,box-shadow] duration-200 hover:-translate-y-1.5 glow-card cursor-pointer select-none"
     >
       {/* 2:3 Aspect Ratio Cover Box */}
       <div className="relative aspect-[2/3] w-full bg-slate-950 overflow-hidden">
@@ -122,10 +122,10 @@ export const GameCard = React.memo<GameCardProps>(
           <button
             onClick={handleFavoriteClick}
             title={game.favorite ? 'Favorilerden Çıkar' : 'Favorilere Ekle'}
-            className={`pointer-events-auto p-1.5 rounded-full backdrop-blur-md transition-all active:scale-90 ${
+            className={`pointer-events-auto p-1.5 rounded-full transition-[opacity,transform,background-color] active:scale-90 ${
               game.favorite
                 ? 'bg-amber-400 text-slate-950 shadow-md shadow-amber-400/30'
-                : 'bg-black/50 text-slate-300 hover:text-white opacity-0 group-hover:opacity-100 hover:bg-black/70'
+                : 'bg-black/75 text-slate-300 hover:text-white opacity-0 group-hover:opacity-100 hover:bg-black/90'
             }`}
           >
             <Star className={`w-3.5 h-3.5 ${game.favorite ? 'fill-current' : ''}`} />
@@ -133,10 +133,10 @@ export const GameCard = React.memo<GameCardProps>(
         </div>
 
         {/* Center Hover Play Button */}
-        <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all duration-200">
+        <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200">
           <button
             onClick={handlePlayClick}
-            className="w-12 h-12 rounded-full bg-violet-600 hover:bg-violet-500 text-white flex items-center justify-center shadow-xl shadow-violet-600/50 transform scale-75 group-hover:scale-100 active:scale-95 transition-all duration-200 cursor-pointer"
+            className="w-12 h-12 rounded-full bg-violet-600 hover:bg-violet-500 text-white flex items-center justify-center shadow-xl shadow-violet-600/50 scale-75 group-hover:scale-100 active:scale-95 transition-transform duration-200 cursor-pointer"
             title="Oyunu Başlat"
           >
             <Play className="w-5 h-5 ml-0.5 fill-current" />
@@ -145,7 +145,7 @@ export const GameCard = React.memo<GameCardProps>(
 
         {/* Playtime pill badge at bottom right */}
         {game.playTime > 0 && (
-          <div className="absolute bottom-2 right-2 flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/60 backdrop-blur-md text-[10px] text-slate-300">
+          <div className="absolute bottom-2 right-2 flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/80 text-[10px] text-slate-200 border border-white/10">
             <Clock className="w-2.5 h-2.5 text-violet-400" />
             <span>{formatPlayTime(game.playTime)}</span>
           </div>

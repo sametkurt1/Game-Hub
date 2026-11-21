@@ -2,7 +2,7 @@ use chrono::Utc;
 use serde::Deserialize;
 use std::path::Path;
 use std::process::Command;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
 use crate::models::{Game, GameMetadata, LaunchGameResult};
 use crate::services::memory;
@@ -102,7 +102,21 @@ pub fn update_game(
 
 #[tauri::command]
 pub fn delete_game(id: String, state: State<'_, AppState>) -> Result<bool, String> {
-    state.db.delete_game(&id).map_err(|e| e.to_string())
+    let cover_to_cleanup = state.db.get_game(&id).and_then(|g| g.cover_path);
+    let deleted = state.db.delete_game(&id).map_err(|e| e.to_string())?;
+    if deleted {
+        if let Some(cover) = cover_to_cleanup {
+            let still_used = state
+                .db
+                .get_games()
+                .iter()
+                .any(|g| g.cover_path.as_deref() == Some(cover.as_str()));
+            if !still_used {
+                state.metadata.remove_local_cover(&cover);
+            }
+        }
+    }
+    Ok(deleted)
 }
 
 #[tauri::command]
@@ -116,10 +130,30 @@ pub fn launch_game(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> LaunchGameResult {
-    let res = state.process.launch_game(&id, app);
+    let res = state.process.launch_game(&id, app.clone());
     if res.success {
         let settings = state.db.get_settings();
-        if settings.low_ram_mode.unwrap_or(true) {
+        let hide_to_tray = settings.hide_to_tray_on_game_launch.unwrap_or(false);
+        let minimize = settings.minimize_on_game_launch.unwrap_or(true);
+        let low_ram = settings.low_ram_mode.unwrap_or(true);
+
+        if let Some(window) = app.get_webview_window("main") {
+            if hide_to_tray {
+                state.telemetry.set_window_visible(false);
+                let _ = window.hide();
+                if low_ram {
+                    memory::suspend_webview(&window);
+                }
+            } else if minimize {
+                state.telemetry.set_window_visible(false);
+                let _ = window.minimize();
+                if low_ram {
+                    memory::suspend_webview(&window);
+                }
+            } else if low_ram {
+                let _ = memory::trim_working_set();
+            }
+        } else if low_ram {
             let _ = memory::trim_working_set();
         }
     }

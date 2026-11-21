@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Game, AppSettings, SortOption, FilterOption, GameMetadata } from '../types/game';
 import { Navbar } from './components/Navbar';
 import { RecentGames } from './components/RecentGames';
@@ -61,21 +61,31 @@ const App: React.FC = () => {
 
   // Toasts
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const gamesRef = useRef<Game[]>(games);
+  gamesRef.current = games;
+
+  const dismissToast = useCallback((id: string) => {
+    const timer = toastTimersRef.current.get(id);
+    if (timer) {
+      clearTimeout(timer);
+      toastTimersRef.current.delete(id);
+    }
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
 
   const addToast = useCallback(
     (type: ToastMessage['type'], message: string, title?: string) => {
       const id = `toast_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-      setToasts((prev) => [...prev, { id, type, message, title }]);
-      setTimeout(() => {
+      setToasts((prev) => [...prev.slice(-4), { id, type, message, title }]);
+      const timer = setTimeout(() => {
+        toastTimersRef.current.delete(id);
         setToasts((prev) => prev.filter((t) => t.id !== id));
       }, 4500);
+      toastTimersRef.current.set(id, timer);
     },
     []
   );
-
-  const dismissToast = (id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
-  };
 
   // Load Initial Data (Parallelized with Promise.all to avoid IPC waterfalls)
   const loadInitialData = useCallback(async () => {
@@ -92,34 +102,24 @@ const App: React.FC = () => {
     }
   }, []);
 
-  const loadGames = useCallback(async () => {
-    try {
-      if (window.gameHub) {
-        const loaded = await window.gameHub.getGames();
-        setGames(loaded);
-      }
-    } catch (err) {
-      console.error('Failed to load games:', err);
-    }
-  }, []);
-
-  const loadSettings = useCallback(async () => {
-    try {
-      if (window.gameHub) {
-        const loaded = await window.gameHub.getSettings();
-        setSettings(loaded);
-      }
-    } catch (err) {
-      console.error('Failed to load settings:', err);
-    }
-  }, []);
-
   useEffect(() => {
     loadInitialData();
 
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible' && window.gameHub) {
+        if (gamesRef.current.some((g) => g.isRunning)) {
+          window.gameHub.getGames().then(setGames).catch(() => {});
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
     // Listen to real-time process monitoring events
+    let unsubRunning: (() => void) | undefined;
+    let unsubRam: (() => void) | undefined;
+
     if (window.gameHub) {
-      const unsubRunning = window.gameHub.onGameRunningChanged(
+      unsubRunning = window.gameHub.onGameRunningChanged(
         ({ gameId, isRunning, playTime, lastPlayed }) => {
           setGames((prev) =>
             prev.map((g) => {
@@ -149,20 +149,25 @@ const App: React.FC = () => {
         }
       );
 
-      const unsubRam = window.gameHub.onRamCleaned?.((data) => {
+      unsubRam = window.gameHub.onRamCleaned?.((data) => {
         addToast('success', data.message, '⚡ RAM Temizlendi');
       });
-
-      return () => {
-        unsubRunning();
-        if (unsubRam) unsubRam();
-      };
     }
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      if (unsubRunning) unsubRunning();
+      if (unsubRam) unsubRam();
+      for (const timer of toastTimersRef.current.values()) {
+        clearTimeout(timer);
+      }
+      toastTimersRef.current.clear();
+    };
   }, [loadInitialData, addToast]);
 
-  // Actions
-  const handleLaunchGame = async (gameId: string) => {
-    const game = games.find((g) => g.id === gameId);
+  // Stabilized Actions (keeps React.memo on GameCard / GameGrid / RecentGames / Navbar effective)
+  const handleLaunchGame = useCallback(async (gameId: string) => {
+    const game = gamesRef.current.find((g) => g.id === gameId);
     if (!game) return;
 
     try {
@@ -180,7 +185,24 @@ const App: React.FC = () => {
       const errObj = err as Error;
       addToast('error', errObj?.message || 'Bilinmeyen bir hata oluştu.', 'Hata');
     }
-  };
+  }, [addToast]);
+
+  const handleSelectGame = useCallback((game: Game) => {
+    setSelectedGameForDetail(game);
+  }, []);
+
+  const handleOpenAddModal = useCallback(() => {
+    setIsAddModalOpen(true);
+  }, []);
+
+  const handleOpenSettings = useCallback(() => {
+    setIsSettingsOpen(true);
+  }, []);
+
+  const handleResetFilters = useCallback(() => {
+    setSearchQuery('');
+    setActiveFilter('all');
+  }, []);
 
   const handleAddGame = async (data: {
     name: string;
@@ -231,17 +253,15 @@ const App: React.FC = () => {
     }
   };
 
-  const handleToggleFavorite = async (id: string) => {
+  const handleToggleFavorite = useCallback(async (id: string) => {
     try {
       const updated = await window.gameHub.toggleFavorite(id);
       setGames((prev) => prev.map((g) => (g.id === id ? updated : g)));
-      if (selectedGameForDetail?.id === id) {
-        setSelectedGameForDetail(updated);
-      }
+      setSelectedGameForDetail((prev) => (prev?.id === id ? updated : prev));
     } catch (err) {
       console.warn('Toggle favorite error:', err);
     }
-  };
+  }, []);
 
   const handleOpenFolder = async (id: string) => {
     try {
@@ -328,7 +348,7 @@ const App: React.FC = () => {
     }
   };
 
-  const handleContextMenu = (e: React.MouseEvent, game: Game) => {
+  const handleContextMenu = useCallback((e: React.MouseEvent, game: Game) => {
     e.preventDefault();
     setContextMenu({
       isOpen: true,
@@ -336,7 +356,7 @@ const App: React.FC = () => {
       y: e.clientY,
       game,
     });
-  };
+  }, []);
 
   const handleUpdateSettings = async (updates: Partial<AppSettings>) => {
     try {
@@ -360,9 +380,9 @@ const App: React.FC = () => {
 
   const handleTrimMemory = async () => {
     try {
-      const res = await window.gameHub.trimMemory();
+      const res = await window.gameHub.cleanRamComplete();
       if (res.success) {
-        addToast('success', res.message, 'RAM Temizlendi');
+        addToast('success', res.message, '⚡ RAM Temizlendi');
       } else {
         addToast('warning', res.message, 'Bilgi');
       }
@@ -427,8 +447,8 @@ const App: React.FC = () => {
           onSortChange={setSortBy}
           totalGames={games.length}
           favoriteGamesCount={favoriteGamesCount}
-          onOpenAddModal={() => setIsAddModalOpen(true)}
-          onOpenSettings={() => setIsSettingsOpen(true)}
+          onOpenAddModal={handleOpenAddModal}
+          onOpenSettings={handleOpenSettings}
         />
       </div>
 
@@ -446,7 +466,7 @@ const App: React.FC = () => {
               <RecentGames
                 games={games}
                 onLaunch={handleLaunchGame}
-                onSelect={(game) => setSelectedGameForDetail(game)}
+                onSelect={handleSelectGame}
               />
             )}
 
@@ -454,14 +474,11 @@ const App: React.FC = () => {
               games={filteredGames}
               totalLibraryCount={games.length}
               onLaunch={handleLaunchGame}
-              onSelect={(game) => setSelectedGameForDetail(game)}
+              onSelect={handleSelectGame}
               onToggleFavorite={handleToggleFavorite}
               onContextMenu={handleContextMenu}
-              onOpenAddModal={() => setIsAddModalOpen(true)}
-              onResetFilters={() => {
-                setSearchQuery('');
-                setActiveFilter('all');
-              }}
+              onOpenAddModal={handleOpenAddModal}
+              onResetFilters={handleResetFilters}
             />
           </>
         )}

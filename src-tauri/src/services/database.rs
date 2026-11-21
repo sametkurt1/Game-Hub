@@ -118,7 +118,7 @@ pub fn write_file_safely(primary_path: &Path, content: &str) -> Result<(), Datab
     if primary_path.exists() {
         if let Ok(existing_content) = fs::read_to_string(primary_path) {
             if !existing_content.trim().is_empty()
-                && serde_json::from_str::<serde_json::Value>(&existing_content).is_ok()
+                && serde_json::from_str::<serde::de::IgnoredAny>(&existing_content).is_ok()
             {
                 let _ = fs::copy(primary_path, &bak_path);
             }
@@ -136,11 +136,38 @@ pub fn write_file_safely(primary_path: &Path, content: &str) -> Result<(), Datab
 
 impl DatabaseService {
     pub fn new() -> Self {
-        let data_dir = if let Some(app_data) = dirs::data_dir() {
-            app_data.join("GameHub")
+        let exe_portable_dir = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.join("GameHubData")));
+
+        let appdata_dir = dirs::data_dir().map(|d| d.join("GameHub"));
+
+        let data_dir = if let Some(ref portable) = exe_portable_dir {
+            if portable.exists() {
+                portable.clone()
+            } else if let Some(ref appdata) = appdata_dir {
+                if appdata.exists() {
+                    appdata.clone()
+                } else {
+                    let exe_str = portable.to_string_lossy().to_lowercase();
+                    let is_system_or_build = exe_str.contains("\\program files")
+                        || exe_str.contains("\\windows\\")
+                        || exe_str.contains("\\target\\");
+                    if !is_system_or_build && fs::create_dir_all(portable).is_ok() {
+                        portable.clone()
+                    } else {
+                        appdata.clone()
+                    }
+                }
+            } else {
+                portable.clone()
+            }
+        } else if let Some(appdata) = appdata_dir {
+            appdata
         } else {
             PathBuf::from("data")
         };
+
         Self::new_with_dir(data_dir)
     }
 

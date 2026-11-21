@@ -1,3 +1,5 @@
+import { convertFileSrc } from '@tauri-apps/api/core';
+
 /**
  * Formats play duration from seconds to human readable Turkish text.
  */
@@ -58,7 +60,10 @@ export function getCoverImageUrl(coverPath: string | null | undefined): string |
     return coverPath;
   }
   const normalized = coverPath.replace(/\\/g, '/').replace(/^\/+/, '');
-  return `gamehub-cover://local/${encodeURIComponent(normalized)}`;
+  if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
+    return convertFileSrc(normalized, 'gamehub-cover');
+  }
+  return `http://gamehub-cover.localhost/${encodeURIComponent(normalized)}`;
 }
 
 /**

@@ -163,4 +163,51 @@ pub mod win_impl {
             }
         }
     }
+
+    /// Collects all PIDs in the process subtrees rooted at `root_pids` (including the roots themselves).
+    /// Used to accurately locate and trim only this Game Hub instance's WebView2 child processes.
+    pub unsafe fn get_process_tree_pids(root_pids: &[u32]) -> Vec<u32> {
+        use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+            TH32CS_SNAPPROCESS,
+        };
+
+        let mut tree: Vec<u32> = root_pids.iter().copied().filter(|&p| p > 4).collect();
+        if tree.is_empty() {
+            return tree;
+        }
+
+        let snap_raw = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        let snap = AutoHandle::new(snap_raw);
+        if !snap.is_valid() {
+            return tree;
+        }
+
+        let mut edges: Vec<(u32, u32)> = Vec::with_capacity(256);
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+
+        if Process32FirstW(snap.handle(), &mut entry) != FALSE {
+            loop {
+                edges.push((entry.th32ParentProcessID, entry.th32ProcessID));
+                if Process32NextW(snap.handle(), &mut entry) == FALSE {
+                    break;
+                }
+            }
+        }
+
+        // BFS from root_pids down through all descendants
+        let mut idx = 0;
+        while idx < tree.len() {
+            let parent = tree[idx];
+            idx += 1;
+            for &(ppid, pid) in &edges {
+                if ppid == parent && pid > 4 && !tree.contains(&pid) {
+                    tree.push(pid);
+                }
+            }
+        }
+
+        tree
+    }
 }

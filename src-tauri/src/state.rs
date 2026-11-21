@@ -13,18 +13,23 @@ pub struct AppState {
 
 impl AppState {
     pub fn new() -> Self {
+        #[cfg(debug_assertions)]
         let t0 = std::time::Instant::now();
         let db = Arc::new(DatabaseService::new());
+        #[cfg(debug_assertions)]
         let t_db = t0.elapsed();
 
         let covers_dir = db.covers_dir();
         let metadata = Arc::new(MetadataService::new(covers_dir));
+        #[cfg(debug_assertions)]
         let t_meta = t0.elapsed();
 
         let process = Arc::new(ProcessService::new(Arc::clone(&db)));
+        #[cfg(debug_assertions)]
         let t_proc = t0.elapsed();
 
         let telemetry = Arc::new(TelemetryService::new());
+        #[cfg(debug_assertions)]
         let t_telem = t0.elapsed();
 
         #[cfg(debug_assertions)]

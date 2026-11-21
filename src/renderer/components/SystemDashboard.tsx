@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Zap,
   HardDrive,
@@ -45,12 +45,27 @@ const formatCpuName = (name?: string) => {
 };
 
 const formatGpuName = (name?: string) => {
-  if (!name) return 'NVIDIA GPU';
+  if (!name) return 'GPU';
   return (
     name
       .replace(/\s*Graphics/gi, '')
-      .trim() || 'NVIDIA GPU'
+      .trim() || 'GPU'
   );
+};
+
+const getGpuBadgeLabel = (name?: string) => {
+  if (!name) return 'GPU';
+  const lower = name.toLowerCase();
+  if (lower.includes('nvidia') || lower.includes('geforce') || lower.includes('rtx') || lower.includes('gtx')) {
+    return 'GPU (NVIDIA)';
+  }
+  if (lower.includes('amd') || lower.includes('radeon')) {
+    return 'GPU (AMD)';
+  }
+  if (lower.includes('intel')) {
+    return 'GPU (INTEL)';
+  }
+  return 'GPU';
 };
 
 // Circular Ring Gauge Component
@@ -61,7 +76,7 @@ const CircularGauge: React.FC<{
 }> = ({ percent, strokeColor = '#38bdf8', size = 100 }) => {
   const radius = 38;
   const circumference = 2 * Math.PI * radius;
-  const clamped = Math.min(100, Math.max(0, percent));
+  const clamped = Math.round(Math.min(100, Math.max(0, percent || 0)));
   const strokeDashoffset = circumference - (clamped / 100) * circumference;
 
   return (
@@ -154,6 +169,7 @@ export const SystemDashboard: React.FC<SystemDashboardProps> = ({ onNotify }) =>
   const [cpuHistory, setCpuHistory] = useState<number[]>([]);
   const [gpuHistory, setGpuHistory] = useState<number[]>([]);
   const [memHistory, setMemHistory] = useState<number[]>([]);
+  const cleanTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const historyLength = 16;
 
@@ -190,27 +206,17 @@ export const SystemDashboard: React.FC<SystemDashboardProps> = ({ onNotify }) =>
       }
     }
 
-    let unsubRam: (() => void) | undefined;
-    if (window.gameHub?.onRamCleaned) {
-      try {
-        unsubRam = window.gameHub.onRamCleaned((data) => {
-          if (mounted && data) {
-            setCleanMessage(data.message);
-            if (onNotify) onNotify(data.message);
-            setTimeout(() => setCleanMessage(null), 5000);
-          }
-        });
-      } catch {}
-    }
-
     return () => {
       mounted = false;
+      if (cleanTimerRef.current) {
+        clearTimeout(cleanTimerRef.current);
+        cleanTimerRef.current = null;
+      }
       // Unsubscribe when leaving dashboard
       window.gameHub?.unsubscribeTelemetry?.();
       if (typeof unsubscribe === 'function') unsubscribe();
-      if (typeof unsubRam === 'function') unsubRam();
     };
-  }, [onNotify]);
+  }, []);
 
   const handleCleanRam = async () => {
     if (isCleaningRam) return;
@@ -230,7 +236,8 @@ export const SystemDashboard: React.FC<SystemDashboardProps> = ({ onNotify }) =>
       setCleanMessage('RAM temizleme sırasında bir sorun oluştu.');
     } finally {
       setIsCleaningRam(false);
-      setTimeout(() => setCleanMessage(null), 5000);
+      if (cleanTimerRef.current) clearTimeout(cleanTimerRef.current);
+      cleanTimerRef.current = setTimeout(() => setCleanMessage(null), 5000);
     }
   };
 
@@ -253,7 +260,7 @@ export const SystemDashboard: React.FC<SystemDashboardProps> = ({ onNotify }) =>
   return (
     <div className="w-full px-6 py-6 space-y-6 max-w-7xl mx-auto pb-16">
       {/* Top Banner & Quick Controls */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 rounded-2xl bg-gradient-to-r from-slate-900/90 via-slate-900/70 to-slate-950 border border-slate-800/80 backdrop-blur-sm shadow-xl">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 rounded-2xl bg-gradient-to-r from-slate-900 via-slate-900/95 to-slate-950 border border-slate-800/80 shadow-xl">
         <div className="space-y-1">
           <div className="flex items-center gap-2.5">
             <div className="p-2 rounded-xl bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
@@ -348,7 +355,7 @@ export const SystemDashboard: React.FC<SystemDashboardProps> = ({ onNotify }) =>
           <div className="flex items-center justify-between">
             <span className="px-2.5 py-0.5 rounded-md text-xs font-black tracking-wider uppercase text-[#c084fc] bg-purple-950/40 border border-purple-500/20 flex items-center gap-1.5">
               <Monitor className="w-3.5 h-3.5" />
-              <span>GPU (NVIDIA)</span>
+              <span>{getGpuBadgeLabel(gpu?.name)}</span>
             </span>
             <span className="px-2 py-0.5 rounded text-[11px] font-semibold text-slate-400 bg-slate-900 border border-slate-800 font-mono">
               {gpu?.driverVersion ? `v${gpu.driverVersion}` : '--'}
@@ -426,7 +433,7 @@ export const SystemDashboard: React.FC<SystemDashboardProps> = ({ onNotify }) =>
                   style={{ width: `${Math.min(100, Math.max(3, mem.usagePercent))}%` }}
                 />
               </div>
-              <span className="w-10 text-right font-bold text-white font-mono shrink-0">{mem.usagePercent}%</span>
+              <span className="w-10 text-right font-bold text-white font-mono shrink-0">{Math.round(mem.usagePercent || 0)}%</span>
             </div>
 
             {/* VRAM Bar */}
@@ -478,7 +485,7 @@ export const SystemDashboard: React.FC<SystemDashboardProps> = ({ onNotify }) =>
             disks.map((d) => (
               <div
                 key={d.drive}
-                className="p-4 rounded-xl bg-[#0b0f17] border border-slate-800/90 space-y-2.5 backdrop-blur-sm shadow-md"
+                className="p-4 rounded-xl bg-[#0b0f17] border border-slate-800/90 space-y-2.5 shadow-md"
               >
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -490,11 +497,11 @@ export const SystemDashboard: React.FC<SystemDashboardProps> = ({ onNotify }) =>
                         {d.drive.startsWith('C') ? 'Sistem Sürücüsü' : 'Depolama Sürücüsü'}
                       </div>
                       <div className="text-[11px] text-slate-400 font-mono">
-                        {d.freeGb} GB boş / {d.totalGb} GB
+                        {Number(d.freeGb).toFixed(1)} GB boş / {Number(d.totalGb).toFixed(1)} GB
                       </div>
                     </div>
                   </div>
-                  <span className="text-sm font-bold text-slate-300 font-mono">{d.usagePercent}%</span>
+                  <span className="text-sm font-bold text-slate-300 font-mono">{Math.round(d.usagePercent || 0)}%</span>
                 </div>
 
                 <div className="w-full bg-slate-900 h-2 rounded-full overflow-hidden border border-slate-800/60">

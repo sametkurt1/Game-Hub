@@ -9,36 +9,63 @@ edition = "2021"
 name = "game_hub_lib"
 crate-type = ["rlib"]
 
+[features]
+default = []
+custom-protocol = ["tauri/custom-protocol"]
+
 [build-dependencies]
 tauri-build = { version = "2.0.0", features = [] }
 
 [dependencies]
-tauri = "2.0.0"
+tauri = { version = "2.0.0", default-features = false, features = [
+    "wry",
+    "compression",
+    "common-controls-v6",
+    "tray-icon",
+] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-sysinfo = "0.33"
 walkdir = "2.5"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 tokio = { version = "1.38", features = ["rt"] }
-futures-util = "0.3"
 urlencoding = "2.1"
-dirs = "6.0"
-chrono = "0.4"
+dirs = "7.0"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 rfd = "0.15"
 
 [target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows-core = "0.62"
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
-    "Win32_System_ProcessStatus",
-    "Win32_System_Threading",
-    "Win32_System_JobObjects",
+    "Win32_Networking_WinHttp",
     "Win32_Security",
-    "Win32_System_SystemInformation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_JobObjects",
     "Win32_System_LibraryLoader",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
-    "Win32_System_Registry"
 ] }
+
+# Keep dev builds compact so target/debug never balloons to multi-GB
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+opt-level = 1
+
+# Maximum release binary size & speed optimization
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
 
 [[test]]
 name = "database_persistence"

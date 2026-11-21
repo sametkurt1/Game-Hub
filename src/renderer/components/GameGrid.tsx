@@ -14,7 +14,7 @@ interface GameGridProps {
   onResetFilters: () => void;
 }
 
-export const GameGrid: React.FC<GameGridProps> = ({
+export const GameGrid = React.memo<GameGridProps>(({
   games,
   totalLibraryCount,
   onLaunch,
@@ -90,4 +90,4 @@ export const GameGrid: React.FC<GameGridProps> = ({
       </div>
     </div>
   );
-};
+});

@@ -6,9 +6,11 @@
   "license": "MIT",
   "scripts": {
     "clean": "node -e \"const fs = require('fs'); fs.rmSync('dist', { recursive: true, force: true });\"",
+    "clean:target": "node -e \"const fs = require('fs'); fs.rmSync('src-tauri/target', { recursive: true, force: true });\"",
     "dev": "tauri dev",
     "dev:frontend": "vite",
     "build": "tauri build",
+    "build:portable": "tauri build --no-bundle",
     "build:frontend": "vite build",
     "build:renderer": "vite build",
     "typecheck": "tsc -p tsconfig.json --noEmit"

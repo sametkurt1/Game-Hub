@@ -15,7 +15,7 @@ interface NavbarProps {
   onOpenSettings: () => void;
 }
 
-export const Navbar: React.FC<NavbarProps> = ({
+export const Navbar = React.memo<NavbarProps>(({
   searchQuery,
   onSearchChange,
   activeFilter,
@@ -28,7 +28,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenSettings,
 }) => {
   return (
-    <header className="sticky top-0 z-30 flex flex-col gap-3 px-6 py-4 bg-[#0c0e14]/90 backdrop-blur-md border-b border-slate-800/80">
+    <header className="sticky top-0 z-30 flex flex-col gap-3 px-6 py-4 bg-[#0c0e14]/98 border-b border-slate-800/80">
       <div className="flex items-center justify-between gap-4">
         {/* App Brand */}
         <div className="flex items-center gap-3">
@@ -166,4 +166,4 @@ export const Navbar: React.FC<NavbarProps> = ({
       </div>
     </header>
   );
-};
+});
