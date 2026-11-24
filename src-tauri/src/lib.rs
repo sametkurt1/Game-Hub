@@ -20,8 +20,8 @@ fn show_and_resume_window(app: &tauri::AppHandle) {
     }
     if let Some(window) = app.get_webview_window("main") {
         memory::resume_webview(&window);
-        let _ = window.unminimize();
         let _ = window.show();
+        let _ = window.unminimize();
         let _ = window.set_focus();
     }
 }
@@ -50,6 +50,18 @@ pub fn run() {
 }
 
 pub fn run_with_start_time(t_start: std::time::Instant) {
+    // Enforce single running instance BEFORE initializing AppState or WebView2 (<1ms exit on 2nd launch).
+    // `_single_instance_guard` stays alive on this stack frame until the application exits.
+    #[cfg(windows)]
+    let (_single_instance_guard, show_event) =
+        match crate::services::win_util::win_impl::SingleInstanceGuard::acquire_or_notify() {
+            Some(mut guard) => {
+                let ev = guard.take_show_event();
+                (guard, ev)
+            }
+            None => return,
+        };
+
     let t_state_start = std::time::Instant::now();
     let state = AppState::new();
     #[cfg(debug_assertions)]
@@ -145,6 +157,21 @@ pub fn run_with_start_time(t_start: std::time::Instant) {
                 let _ = main_window
                     .set_background_color(Some(tauri::window::Color(12, 14, 20, 255)));
                 memory::configure_webview_low_memory(&main_window);
+            }
+
+            // 1b. Listen for 2nd launch wake signals and bring existing window to front on main thread
+            #[cfg(windows)]
+            {
+                let wake_handle = app.handle().clone();
+                crate::services::win_util::win_impl::SingleInstanceGuard::spawn_show_listener(
+                    show_event,
+                    move || {
+                        let h = wake_handle.clone();
+                        let _ = wake_handle.run_on_main_thread(move || {
+                            show_and_resume_window(&h);
+                        });
+                    },
+                );
             }
 
             // 2. Schedule a single post-startup working-set trim once the initial frame settles
@@ -321,4 +348,7 @@ pub fn run_with_start_time(t_start: std::time::Instant) {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+
+    #[cfg(windows)]
+    drop(_single_instance_guard);
 }
