@@ -4,20 +4,15 @@ pub mod services;
 pub mod state;
 
 use std::fs;
-use std::sync::Arc;
 use tauri::http::{header, Response, StatusCode};
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, WindowEvent};
 
 use crate::services::memory;
-use crate::services::telemetry::TelemetryService;
 use crate::state::AppState;
 
 fn show_and_resume_window(app: &tauri::AppHandle) {
-    if let Some(state) = app.try_state::<AppState>() {
-        state.telemetry.set_window_visible(true);
-    }
     if let Some(window) = app.get_webview_window("main") {
         memory::resume_webview(&window);
         let _ = window.show();
@@ -29,10 +24,7 @@ fn show_and_resume_window(app: &tauri::AppHandle) {
 fn hide_and_suspend_window(app: &tauri::AppHandle, hide_to_tray: bool) {
     let low_ram = app
         .try_state::<AppState>()
-        .map(|s| {
-            s.telemetry.set_window_visible(false);
-            s.db.get_settings().low_ram_mode.unwrap_or(true)
-        })
+        .map(|s| s.db.get_settings().low_ram_mode.unwrap_or(true))
         .unwrap_or(true);
 
     if let Some(window) = app.get_webview_window("main") {
@@ -75,7 +67,6 @@ pub fn run_with_start_time(t_start: std::time::Instant) {
 
     let covers_dir = state.db.covers_dir();
     let _ = fs::create_dir_all(&covers_dir);
-    let telemetry_arc = Arc::clone(&state.telemetry);
     let initial_low_ram = state.db.get_settings().low_ram_mode.unwrap_or(true);
 
     let t_builder_start = std::time::Instant::now();
@@ -210,11 +201,6 @@ pub fn run_with_start_time(t_start: std::time::Instant) {
                                     .map(|s| s.process.get_active_pids())
                                     .unwrap_or_default();
                                 let res = memory::clean_ram_complete(&pids);
-                                if let Some(st) = handle.try_state::<AppState>() {
-                                    st.telemetry.invalidate_cache();
-                                    let metrics = st.telemetry.get_metrics();
-                                    let _ = handle.emit("system:metrics-updated", &metrics);
-                                }
                                 let _ = handle.emit(
                                     "system:ram-cleaned",
                                     serde_json::json!({ "message": res.message }),
@@ -247,11 +233,6 @@ pub fn run_with_start_time(t_start: std::time::Instant) {
                                             .map(|s| s.process.get_active_pids())
                                             .unwrap_or_default();
                                         let res = memory::clean_ram_complete(&pids);
-                                        if let Some(st) = handle.try_state::<AppState>() {
-                                            st.telemetry.invalidate_cache();
-                                            let metrics = st.telemetry.get_metrics();
-                                            let _ = handle.emit("system:metrics-updated", &metrics);
-                                        }
                                         let _ = handle.emit(
                                             "system:ram-cleaned",
                                             serde_json::json!({ "message": res.message }),
@@ -267,10 +248,6 @@ pub fn run_with_start_time(t_start: std::time::Instant) {
                 tray_builder = tray_builder.icon(icon);
             }
             let _ = tray_builder.build(app);
-
-            // 4. Start event-driven telemetry worker (0 CPU when unsubscribed or hidden)
-            let app_handle = app.handle().clone();
-            TelemetryService::start_background_loop(telemetry_arc, app_handle);
 
             #[cfg(debug_assertions)]
             eprintln!(
@@ -334,17 +311,13 @@ pub fn run_with_start_time(t_start: std::time::Instant) {
             commands::metadata::search_metadata,
             commands::metadata::download_cover_for_game,
             commands::metadata::set_custom_cover_for_game,
-            // Settings & System
+            // Settings
             commands::settings::get_settings,
             commands::settings::update_settings,
             commands::settings::open_data_folder,
             // Memory & RAM Cleaner
             commands::memory::trim_memory,
             commands::memory::clean_ram_complete,
-            // Telemetry
-            commands::telemetry::get_system_metrics,
-            commands::telemetry::subscribe_telemetry,
-            commands::telemetry::unsubscribe_telemetry,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

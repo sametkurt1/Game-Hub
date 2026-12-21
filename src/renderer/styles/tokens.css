@@ -1,0 +1,69 @@
+/* ==========================================================================
+   Game Hub — Design System Tokens
+   Matte, neutral, utility-first desktop interface (Linear / Raycast / Playnite)
+   ========================================================================== */
+
+:root {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --bg-canvas: #09090b;
+  --bg-sidebar: #0f0f11;
+  --bg-surface: #141417;
+  --bg-hover: #1c1c21;
+  --bg-active: #24242b;
+  --bg-input: #111114;
+  --bg-backdrop: rgba(0, 0, 0, 0.72);
+
+  /* Hairline Borders */
+  --border-hairline: rgba(255, 255, 255, 0.07);
+  --border-subtle: rgba(255, 255, 255, 0.12);
+  --border-strong: rgba(255, 255, 255, 0.18);
+
+  /* Text Hierarchy (contrast-driven) */
+  --text-primary: #f4f4f5;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+
+  /* Single Accent (Play CTA, active nav/filter, keyboard focus) */
+  --accent: #2563eb;
+  --accent-hover: #3b82f6;
+  --accent-active: #1d4ed8;
+  --accent-subtle: rgba(59, 130, 246, 0.14);
+  --accent-ring: rgba(59, 130, 246, 0.55);
+  --accent-fg: #ffffff;
+
+  /* Semantic Status (restrained, matte) */
+  --status-running: #22c55e;
+  --status-running-bg: rgba(34, 197, 94, 0.14);
+  --status-danger: #ef4444;
+  --status-danger-bg: rgba(239, 68, 68, 0.12);
+  --status-warning: #eab308;
+
+  /* Scrollbar (contrast >= 3:1 against track) */
+  --scrollbar-thumb: #3f3f46;
+  --scrollbar-thumb-hover: #52525b;
+  --scrollbar-track: #09090b;
+
+  /* Layout Dimensions */
+  --sidebar-width: 212px;
+  --toolbar-height: 46px;
+
+  /* Radii (strictly <= 8px) */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+
+  /* Spacing Scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+
+  /* Typography */
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, 'Courier New', monospace;
+}

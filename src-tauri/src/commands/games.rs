@@ -139,13 +139,11 @@ pub fn launch_game(
 
         if let Some(window) = app.get_webview_window("main") {
             if hide_to_tray {
-                state.telemetry.set_window_visible(false);
                 let _ = window.hide();
                 if low_ram {
                     memory::suspend_webview(&window);
                 }
             } else if minimize {
-                state.telemetry.set_window_visible(false);
                 let _ = window.minimize();
                 if low_ram {
                     memory::suspend_webview(&window);

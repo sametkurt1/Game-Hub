@@ -67,99 +67,115 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 
   if (!isOpen || !game) return null;
 
-  // Viewport bounds calculation
-  const menuWidth = 220;
-  const menuHeight = 270;
-  const posX = x + menuWidth > window.innerWidth ? window.innerWidth - menuWidth - 10 : x;
-  const posY = y + menuHeight > window.innerHeight ? window.innerHeight - menuHeight - 10 : y;
+  const menuWidth = 212;
+  const menuHeight = 256;
+  const posX = Math.max(8, x + menuWidth > window.innerWidth ? window.innerWidth - menuWidth - 8 : x);
+  const posY = Math.max(8, y + menuHeight > window.innerHeight ? window.innerHeight - menuHeight - 8 : y);
+
+  const itemClass =
+    'w-full h-7 px-2.5 rounded-[4px] flex items-center gap-2 text-[12px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer text-left';
 
   return (
     <div
       ref={menuRef}
+      role="menu"
       style={{ left: posX, top: posY }}
-      className="fixed z-50 w-56 bg-slate-900/95 border border-slate-700/80 rounded-xl shadow-2xl backdrop-blur-md p-1.5 flex flex-col text-xs text-slate-200 animate-in fade-in zoom-in-95 duration-100 select-none"
+      className="fixed z-50 w-[212px] bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[6px] p-1 flex flex-col select-none"
     >
-      {/* Header with game title */}
-      <div className="px-2.5 py-1.5 text-[11px] font-bold text-slate-400 truncate border-b border-slate-800/80 mb-1">
+      <div className="px-2.5 py-1.5 text-[11px] font-medium text-[var(--text-muted)] truncate border-b border-[var(--border-hairline)] mb-1">
         {game.name}
       </div>
 
       <button
+        type="button"
+        role="menuitem"
         onClick={() => {
           onClose();
           onLaunch(game.id);
         }}
-        className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-violet-600 hover:text-white transition-colors cursor-pointer text-left"
+        className={itemClass}
       >
-        <Play className="w-3.5 h-3.5 fill-current text-violet-400 group-hover:text-white" />
-        <span className="font-semibold">Oyunu Başlat</span>
+        <Play className="w-3.5 h-3.5 text-[var(--accent-hover)] fill-current" />
+        <span className="font-medium">Oyna</span>
       </button>
 
       <button
+        type="button"
+        role="menuitem"
         onClick={() => {
           onClose();
           onEdit(game);
         }}
-        className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer text-left"
+        className={itemClass}
       >
-        <Edit2 className="w-3.5 h-3.5 text-slate-400" />
+        <Edit2 className="w-3.5 h-3.5 text-[var(--text-muted)]" />
         <span>Düzenle</span>
       </button>
 
       <button
+        type="button"
+        role="menuitem"
         onClick={() => {
           onClose();
           onChangeCover(game.id);
         }}
-        className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer text-left"
+        className={itemClass}
       >
-        <ImageIcon className="w-3.5 h-3.5 text-slate-400" />
-        <span>Kapak Görselini Değiştir</span>
+        <ImageIcon className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+        <span>Kapağı Değiştir</span>
       </button>
 
-      <div className="h-px bg-slate-800 my-1" />
+      <div className="h-px bg-[var(--border-hairline)] my-1" />
 
       <button
+        type="button"
+        role="menuitem"
         onClick={() => {
           onClose();
           onOpenFolder(game.id);
         }}
-        className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer text-left"
+        className={itemClass}
       >
-        <FolderOpen className="w-3.5 h-3.5 text-slate-400" />
-        <span>Oyun Klasörünü Aç</span>
+        <FolderOpen className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+        <span>Klasörü Aç</span>
       </button>
 
       <button
+        type="button"
+        role="menuitem"
         onClick={() => {
           onClose();
           onShowExe(game.id);
         }}
-        className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer text-left"
+        className={itemClass}
       >
-        <FileCode className="w-3.5 h-3.5 text-slate-400" />
+        <FileCode className="w-3.5 h-3.5 text-[var(--text-muted)]" />
         <span>EXE Konumunu Göster</span>
       </button>
 
       <button
+        type="button"
+        role="menuitem"
         onClick={() => {
           onClose();
           onVerifyExe(game.id);
         }}
-        className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer text-left"
+        className={itemClass}
       >
-        <RefreshCw className="w-3.5 h-3.5 text-slate-400" />
-        <span>Oyunu Tara</span>
+        <RefreshCw className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+        <span>Dosyayı Doğrula</span>
       </button>
 
-      <div className="h-px bg-slate-800 my-1" />
+      <div className="h-px bg-[var(--border-hairline)] my-1" />
 
       <button
+        type="button"
+        role="menuitem"
         onClick={() => {
           onClose();
           onDelete(game.id);
         }}
-        className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-rose-400 hover:bg-rose-500/10 hover:text-rose-300 transition-colors cursor-pointer text-left"
+        className="w-full h-7 px-2.5 rounded-[4px] flex items-center gap-2 text-[12px] text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)] transition-colors cursor-pointer text-left"
       >
         <Trash2 className="w-3.5 h-3.5" />
         <span>Kütüphaneden Kaldır</span>

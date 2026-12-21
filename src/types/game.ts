@@ -31,7 +31,14 @@ export interface AppSettings {
 }
 
 export type SortOption = 'dateAdded' | 'name' | 'lastPlayed' | 'playTime';
-export type FilterOption = 'all' | 'favorites' | 'system';
+export type GamePlatform = 'steam' | 'epic' | 'gog' | 'xbox' | 'local';
+export type ViewMode = 'grid' | 'list';
+export type FilterOption =
+  | 'all'
+  | 'installed'
+  | 'favorites'
+  | 'recent'
+  | `platform:${GamePlatform}`;
 
 export interface ExeCandidate {
   filePath: string;
@@ -47,50 +54,6 @@ export interface ScanFolderResult {
   suggestedName: string;
   bestExe: ExeCandidate | null;
   candidates: ExeCandidate[];
-}
-
-export interface CpuTelemetry {
-  model: string;
-  physicalCores: number;
-  logicalCores: number;
-  usagePercent: number;
-  perCorePercent: number[];
-  baseSpeedMhz: number;
-}
-
-export interface GpuTelemetry {
-  name: string;
-  usagePercent: number;
-  memoryUsedMb: number;
-  memoryTotalMb: number;
-  tempC: number;
-  powerW?: number;
-  coreClockMhz?: number;
-  memClockMhz?: number;
-  driverVersion?: string;
-}
-
-export interface MemoryTelemetry {
-  totalBytes: number;
-  usedBytes: number;
-  availableBytes: number;
-  usagePercent: number;
-}
-
-export interface DiskTelemetry {
-  drive: string;
-  totalGb: number;
-  usedGb: number;
-  freeGb: number;
-  usagePercent: number;
-}
-
-export interface SystemMetrics {
-  timestamp: number;
-  cpu: CpuTelemetry;
-  gpu: GpuTelemetry | null;
-  memory: MemoryTelemetry;
-  disks: DiskTelemetry[];
 }
 
 export interface GameHubAPI {
@@ -127,19 +90,15 @@ export interface GameHubAPI {
   downloadCoverForGame: (gameId: string, imageUrl: string) => Promise<string | null>;
   setCustomCoverForGame: (gameId: string, imageSourcePath: string) => Promise<string | null>;
   
-  // Settings & System
+  // Settings & Memory
   getSettings: () => Promise<AppSettings>;
   updateSettings: (settings: Partial<AppSettings>) => Promise<AppSettings>;
   openDataFolder: () => Promise<void>;
   trimMemory: () => Promise<{ success: boolean; message: string }>;
   cleanRamComplete: () => Promise<{ success: boolean; freedBytes: number; message: string }>;
-  getSystemMetrics: () => Promise<SystemMetrics>;
-  subscribeTelemetry: () => Promise<void>;
-  unsubscribeTelemetry: () => Promise<void>;
   
   // Events
   onGameRunningChanged: (callback: (data: { gameId: string; isRunning: boolean; playTime: number; lastPlayed?: string }) => void) => () => void;
-  onSystemMetricsUpdate: (callback: (metrics: SystemMetrics) => void) => () => void;
   onRamCleaned: (callback: (data: { message: string }) => void) => () => void;
 }
 

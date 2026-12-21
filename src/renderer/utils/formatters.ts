@@ -1,10 +1,11 @@
 import { convertFileSrc } from '@tauri-apps/api/core';
+import { Game, GamePlatform } from '../../types/game';
 
 /**
- * Formats play duration from seconds to human readable Turkish text.
+ * Formats play duration from seconds to concise Turkish text suitable for tabular columns.
  */
 export function formatPlayTime(seconds: number): string {
-  if (!seconds || seconds <= 0) return 'Henüz oynanmadı';
+  if (!seconds || seconds <= 0) return '—';
 
   const hours = Math.floor(seconds / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
@@ -13,23 +14,24 @@ export function formatPlayTime(seconds: number): string {
     return `${hours} sa ${minutes} dk`;
   }
   if (hours > 0) {
-    return `${hours} saat`;
+    return `${hours} sa`;
   }
   if (minutes > 0) {
-    return `${minutes} dakika`;
+    return `${minutes} dk`;
   }
-  return `${seconds} saniye`;
+  return `${seconds} sn`;
 }
 
 /**
- * Formats ISO date to readable relative or localized date using calendar-day boundaries.
+ * Formats ISO date to concise relative or numeric date (tabular-nums friendly).
  */
 export function formatLastPlayed(isoDate: string | null): string {
-  if (!isoDate) return 'Hiç oynanmadı';
+  if (!isoDate) return '—';
 
   const date = new Date(isoDate);
-  const now = new Date();
+  if (Number.isNaN(date.getTime())) return '—';
 
+  const now = new Date();
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const dateStart = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
   const diffDays = Math.round((todayStart - dateStart) / (1000 * 60 * 60 * 24));
@@ -40,19 +42,32 @@ export function formatLastPlayed(isoDate: string | null): string {
   if (diffDays === 1) {
     return `Dün ${date.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}`;
   }
-  if (diffDays < 7) {
+  if (diffDays > 1 && diffDays < 7) {
     return `${diffDays} gün önce`;
   }
 
   return date.toLocaleDateString('tr-TR', {
-    day: 'numeric',
-    month: 'long',
+    day: '2-digit',
+    month: '2-digit',
     year: 'numeric',
   });
 }
 
 /**
- * Resolves cover path into web url or local gamehub-cover protocol
+ * Formats ISO date to short numeric calendar date (DD.MM.YYYY).
+ */
+export function formatShortDate(isoDate: string): string {
+  const date = new Date(isoDate);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleDateString('tr-TR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
+}
+
+/**
+ * Resolves cover path into web url or local gamehub-cover protocol.
  */
 export function getCoverImageUrl(coverPath: string | null | undefined): string | null {
   if (!coverPath || !coverPath.trim()) return null;
@@ -67,22 +82,33 @@ export function getCoverImageUrl(coverPath: string | null | undefined): string |
 }
 
 /**
- * Generate a consistent deterministic color gradient based on string name
+ * Detects the game's source/platform from its executable path without requiring backend changes.
  */
-export function getGradientForName(name: string): string {
-  const gradients = [
-    'from-purple-900 via-indigo-900 to-slate-950',
-    'from-blue-900 via-cyan-950 to-slate-950',
-    'from-rose-900 via-purple-950 to-slate-950',
-    'from-emerald-900 via-teal-950 to-slate-950',
-    'from-amber-900 via-orange-950 to-slate-950',
-    'from-violet-900 via-fuchsia-950 to-slate-950',
-  ];
-
-  let hash = 0;
-  for (let i = 0; i < name.length; i++) {
-    hash = name.charCodeAt(i) + ((hash << 5) - hash);
+export function detectGamePlatform(game: Pick<Game, 'exePath'>): GamePlatform {
+  const p = (game.exePath || '').toLowerCase().replace(/\//g, '\\');
+  if (p.includes('\\steamapps\\') || p.includes('\\steam\\')) {
+    return 'steam';
   }
-  const index = Math.abs(hash) % gradients.length;
-  return gradients[index];
+  if (p.includes('\\epic games\\') || p.includes('\\epicgames\\')) {
+    return 'epic';
+  }
+  if (p.includes('\\gog galaxy\\') || p.includes('\\gog games\\') || p.includes('\\gog.com\\')) {
+    return 'gog';
+  }
+  if (p.includes('\\xboxgames\\') || p.includes('\\windowsapps\\')) {
+    return 'xbox';
+  }
+  return 'local';
+}
+
+export const PLATFORM_LABELS: Record<GamePlatform, string> = {
+  steam: 'Steam',
+  epic: 'Epic Games',
+  gog: 'GOG',
+  xbox: 'Xbox',
+  local: 'Yerel',
+};
+
+export function getPlatformLabel(platform: GamePlatform): string {
+  return PLATFORM_LABELS[platform];
 }

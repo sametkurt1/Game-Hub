@@ -73,60 +73,6 @@ pub struct ScanFolderResult {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CpuTelemetry {
-    pub model: String,
-    pub physical_cores: usize,
-    pub logical_cores: usize,
-    pub usage_percent: f32,
-    pub per_core_percent: Vec<f32>,
-    pub base_speed_mhz: u64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GpuTelemetry {
-    pub name: String,
-    pub usage_percent: f32,
-    pub memory_used_mb: u64,
-    pub memory_total_mb: u64,
-    pub temp_c: f32,
-    pub power_w: Option<f32>,
-    pub core_clock_mhz: Option<u32>,
-    pub mem_clock_mhz: Option<u32>,
-    pub driver_version: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MemoryTelemetry {
-    pub total_bytes: u64,
-    pub used_bytes: u64,
-    pub available_bytes: u64,
-    pub usage_percent: f32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DiskTelemetry {
-    pub drive: String,
-    pub total_gb: f64,
-    pub used_gb: f64,
-    pub free_gb: f64,
-    pub usage_percent: f32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SystemMetrics {
-    pub timestamp: u64,
-    pub cpu: CpuTelemetry,
-    pub gpu: Option<GpuTelemetry>,
-    pub memory: MemoryTelemetry,
-    pub disks: Vec<DiskTelemetry>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct TrimMemoryResult {
     pub success: bool,
     pub message: String,

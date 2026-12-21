@@ -14,39 +14,47 @@ interface ToastProps {
 }
 
 export const ToastContainer: React.FC<ToastProps> = ({ toasts, onDismiss }) => {
+  if (toasts.length === 0) return null;
+
   return (
-    <div className="fixed bottom-5 right-5 z-50 flex flex-col gap-2.5 max-w-md pointer-events-none">
+    <div
+      aria-live="polite"
+      className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 w-80 max-w-[calc(100vw-32px)] pointer-events-none"
+    >
       {toasts.map((toast) => {
-        let icon = <Info className="w-5 h-5 text-blue-400 shrink-0" />;
-        let borderColor = 'border-blue-500/30';
-        let bgColor = 'bg-slate-900/95';
+        let icon = <Info className="w-4 h-4 text-[var(--accent-hover)] shrink-0 mt-0.5" />;
 
         if (toast.type === 'success') {
-          icon = <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />;
-          borderColor = 'border-emerald-500/30';
+          icon = <CheckCircle2 className="w-4 h-4 text-[var(--status-running)] shrink-0 mt-0.5" />;
         } else if (toast.type === 'error') {
-          icon = <AlertCircle className="w-5 h-5 text-rose-400 shrink-0" />;
-          borderColor = 'border-rose-500/40';
+          icon = <AlertCircle className="w-4 h-4 text-[var(--status-danger)] shrink-0 mt-0.5" />;
         } else if (toast.type === 'warning') {
-          icon = <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0" />;
-          borderColor = 'border-amber-500/40';
+          icon = <AlertTriangle className="w-4 h-4 text-[var(--status-warning)] shrink-0 mt-0.5" />;
         }
 
         return (
           <div
             key={toast.id}
-            className={`pointer-events-auto flex items-start gap-3 p-3.5 rounded-xl border ${borderColor} ${bgColor} shadow-2xl backdrop-blur-md transition-all duration-300 animate-in fade-in slide-in-from-bottom-2`}
+            className="pointer-events-auto flex items-start gap-2.5 px-3 py-2.5 rounded-[6px] bg-[var(--bg-surface)] border border-[var(--border-subtle)]"
           >
             {icon}
-            <div className="flex-1 pr-2">
-              {toast.title && <div className="text-sm font-semibold text-slate-100">{toast.title}</div>}
-              <div className="text-xs text-slate-300 whitespace-pre-line leading-relaxed">{toast.message}</div>
+            <div className="flex-1 min-w-0">
+              {toast.title && (
+                <div className="text-[12px] font-medium text-[var(--text-primary)] truncate">
+                  {toast.title}
+                </div>
+              )}
+              <div className="text-[12px] text-[var(--text-secondary)] whitespace-pre-line leading-snug">
+                {toast.message}
+              </div>
             </div>
             <button
+              type="button"
               onClick={() => onDismiss(toast.id)}
-              className="text-slate-400 hover:text-slate-200 transition-colors p-1"
+              aria-label="Bildirimi kapat"
+              className="w-5 h-5 rounded-[4px] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer shrink-0"
             >
-              <X className="w-4 h-4" />
+              <X className="w-3.5 h-3.5" />
             </button>
           </div>
         );

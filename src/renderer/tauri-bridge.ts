@@ -4,7 +4,6 @@ import {
   Game,
   AppSettings,
   GameMetadata,
-  SystemMetrics,
   ScanFolderResult,
   GameHubAPI,
 } from '../types/game';
@@ -93,7 +92,7 @@ export const tauriGameHub: GameHubAPI = {
     return await invoke<string | null>('set_custom_cover_for_game', { gameId, imageSourcePath });
   },
 
-  // Settings & System
+  // Settings & Memory
   getSettings: async (): Promise<AppSettings> => {
     return await invoke<AppSettings>('get_settings');
   },
@@ -114,18 +113,6 @@ export const tauriGameHub: GameHubAPI = {
     return await invoke<{ success: boolean; freedBytes: number; message: string }>('clean_ram_complete');
   },
 
-  getSystemMetrics: async (): Promise<SystemMetrics> => {
-    return await invoke<SystemMetrics>('get_system_metrics');
-  },
-
-  subscribeTelemetry: async (): Promise<void> => {
-    await invoke('subscribe_telemetry');
-  },
-
-  unsubscribeTelemetry: async (): Promise<void> => {
-    await invoke('unsubscribe_telemetry');
-  },
-
   // Events
   onGameRunningChanged: (
     callback: (data: { gameId: string; isRunning: boolean; playTime: number; lastPlayed?: string }) => void
@@ -139,26 +126,6 @@ export const tauriGameHub: GameHubAPI = {
         if (active) callback(event.payload);
       }
     ).then((fn) => {
-      if (!active) {
-        fn();
-      } else {
-        unlistenFn = fn;
-      }
-    });
-
-    return () => {
-      active = false;
-      if (unlistenFn) unlistenFn();
-    };
-  },
-
-  onSystemMetricsUpdate: (callback: (metrics: SystemMetrics) => void) => {
-    let active = true;
-    let unlistenFn: (() => void) | null = null;
-
-    listen<SystemMetrics>('system:metrics-updated', (event) => {
-      if (active) callback(event.payload);
-    }).then((fn) => {
       if (!active) {
         fn();
       } else {

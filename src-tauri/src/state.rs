@@ -2,13 +2,11 @@ use std::sync::Arc;
 use crate::services::database::DatabaseService;
 use crate::services::metadata::MetadataService;
 use crate::services::process::ProcessService;
-use crate::services::telemetry::TelemetryService;
 
 pub struct AppState {
     pub db: Arc<DatabaseService>,
     pub metadata: Arc<MetadataService>,
     pub process: Arc<ProcessService>,
-    pub telemetry: Arc<TelemetryService>,
 }
 
 impl AppState {
@@ -28,21 +26,16 @@ impl AppState {
         #[cfg(debug_assertions)]
         let t_proc = t0.elapsed();
 
-        let telemetry = Arc::new(TelemetryService::new());
-        #[cfg(debug_assertions)]
-        let t_telem = t0.elapsed();
-
         #[cfg(debug_assertions)]
         eprintln!(
-            "[STARTUP-PROFILE] AppState breakdown: db={:?}, meta={:?}, proc={:?}, telem={:?}, total={:?}",
-            t_db, t_meta - t_db, t_proc - t_meta, t_telem - t_proc, t_telem
+            "[STARTUP-PROFILE] AppState breakdown: db={:?}, meta={:?}, proc={:?}, total={:?}",
+            t_db, t_meta - t_db, t_proc - t_meta, t_proc
         );
 
         Self {
             db,
             metadata,
             process,
-            telemetry,
         }
     }
 }

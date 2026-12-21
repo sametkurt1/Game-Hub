@@ -1,13 +1,22 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { Game, AppSettings, SortOption, FilterOption, GameMetadata } from '../types/game';
-import { Navbar } from './components/Navbar';
-import { RecentGames } from './components/RecentGames';
+import {
+  Game,
+  AppSettings,
+  SortOption,
+  FilterOption,
+  GameMetadata,
+  GamePlatform,
+  ViewMode,
+} from '../types/game';
+import { Sidebar, LibraryCounts } from './components/Sidebar';
+import { Toolbar } from './components/Toolbar';
 import { GameGrid } from './components/GameGrid';
+import { GameList } from './components/GameList';
 import { ContextMenu } from './components/ContextMenu';
 import { ToastContainer, ToastMessage } from './components/Toast';
-import { ErrorBoundary } from './components/ErrorBoundary';
+import { detectGamePlatform, PLATFORM_LABELS } from './utils/formatters';
 
-// Lazy-loaded heavy components (deferred from critical startup path)
+// Lazy-loaded modals (deferred from critical startup path)
 const AddGameModal = React.lazy(() =>
   import('./components/AddGameModal').then((m) => ({ default: m.AddGameModal }))
 );
@@ -20,9 +29,38 @@ const EditGameModal = React.lazy(() =>
 const SettingsModal = React.lazy(() =>
   import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
 );
-const SystemDashboard = React.lazy(() =>
-  import('./components/SystemDashboard').then((m) => ({ default: m.SystemDashboard }))
-);
+
+const VIEW_MODE_STORAGE_KEY = 'gamehub:viewMode';
+
+function getInitialViewMode(): ViewMode {
+  try {
+    const saved = window.localStorage.getItem(VIEW_MODE_STORAGE_KEY);
+    if (saved === 'list' || saved === 'grid') return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return 'grid';
+}
+
+function getFilterTitle(filter: FilterOption): string {
+  switch (filter) {
+    case 'all':
+      return 'Tüm Oyunlar';
+    case 'installed':
+      return 'Yüklü';
+    case 'favorites':
+      return 'Favoriler';
+    case 'recent':
+      return 'Son Oynananlar';
+    default: {
+      if (filter.startsWith('platform:')) {
+        const key = filter.slice('platform:'.length) as GamePlatform;
+        return PLATFORM_LABELS[key] || 'Kaynak';
+      }
+      return 'Kütüphane';
+    }
+  }
+}
 
 const App: React.FC = () => {
   const [games, setGames] = useState<Game[]>([]);
@@ -35,10 +73,11 @@ const App: React.FC = () => {
     hideToTrayOnGameLaunch: false,
   });
 
-  // Filters & sorting
+  // Filters, sorting, view mode
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<FilterOption>('all');
   const [sortBy, setSortBy] = useState<SortOption>('dateAdded');
+  const [viewMode, setViewMode] = useState<ViewMode>(getInitialViewMode);
 
   // Modals
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -65,6 +104,15 @@ const App: React.FC = () => {
   const gamesRef = useRef<Game[]>(games);
   gamesRef.current = games;
 
+  const handleViewModeChange = useCallback((mode: ViewMode) => {
+    setViewMode(mode);
+    try {
+      window.localStorage.setItem(VIEW_MODE_STORAGE_KEY, mode);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
   const dismissToast = useCallback((id: string) => {
     const timer = toastTimersRef.current.get(id);
     if (timer) {
@@ -87,7 +135,7 @@ const App: React.FC = () => {
     []
   );
 
-  // Load Initial Data (Parallelized with Promise.all to avoid IPC waterfalls)
+  // Load Initial Data (parallelized with Promise.all to avoid IPC waterfalls)
   const loadInitialData = useCallback(async () => {
     try {
       if (!window.gameHub) return;
@@ -114,7 +162,6 @@ const App: React.FC = () => {
     };
     document.addEventListener('visibilitychange', handleVisibility);
 
-    // Listen to real-time process monitoring events
     let unsubRunning: (() => void) | undefined;
     let unsubRam: (() => void) | undefined;
 
@@ -150,7 +197,7 @@ const App: React.FC = () => {
       );
 
       unsubRam = window.gameHub.onRamCleaned?.((data) => {
-        addToast('success', data.message, '⚡ RAM Temizlendi');
+        addToast('success', data.message, 'RAM Temizlendi');
       });
     }
 
@@ -165,27 +212,30 @@ const App: React.FC = () => {
     };
   }, [loadInitialData, addToast]);
 
-  // Stabilized Actions (keeps React.memo on GameCard / GameGrid / RecentGames / Navbar effective)
-  const handleLaunchGame = useCallback(async (gameId: string) => {
-    const game = gamesRef.current.find((g) => g.id === gameId);
-    if (!game) return;
+  // Stabilized Actions
+  const handleLaunchGame = useCallback(
+    async (gameId: string) => {
+      const game = gamesRef.current.find((g) => g.id === gameId);
+      if (!game) return;
 
-    try {
-      const res = await window.gameHub.launchGame(gameId);
-      if (res.success) {
-        addToast('success', `${game.name} başlatıldı.`, 'Oyun Başlatıldı');
-      } else {
-        addToast('error', res.error || 'Oyun başlatılamadı.', 'Başlatma Hatası');
-        const exists = await window.gameHub.verifyGameExe(gameId);
-        setGames((prev) =>
-          prev.map((g) => (g.id === gameId ? { ...g, isAvailable: exists } : g))
-        );
+      try {
+        const res = await window.gameHub.launchGame(gameId);
+        if (res.success) {
+          addToast('success', `${game.name} başlatıldı.`, 'Oyun Başlatıldı');
+        } else {
+          addToast('error', res.error || 'Oyun başlatılamadı.', 'Başlatma Hatası');
+          const exists = await window.gameHub.verifyGameExe(gameId);
+          setGames((prev) =>
+            prev.map((g) => (g.id === gameId ? { ...g, isAvailable: exists } : g))
+          );
+        }
+      } catch (err: unknown) {
+        const errObj = err as Error;
+        addToast('error', errObj?.message || 'Bilinmeyen bir hata oluştu.', 'Hata');
       }
-    } catch (err: unknown) {
-      const errObj = err as Error;
-      addToast('error', errObj?.message || 'Bilinmeyen bir hata oluştu.', 'Hata');
-    }
-  }, [addToast]);
+    },
+    [addToast]
+  );
 
   const handleSelectGame = useCallback((game: Game) => {
     setSelectedGameForDetail(game);
@@ -213,7 +263,7 @@ const App: React.FC = () => {
     try {
       const newGame = await window.gameHub.addGame(data);
       setGames((prev) => [newGame, ...prev]);
-      addToast('success', `${newGame.name} kütüphaneye eklendi!`, 'Başarılı');
+      addToast('success', `${newGame.name} kütüphaneye eklendi.`, 'Eklendi');
     } catch (err: unknown) {
       const errObj = err as Error;
       addToast('error', errObj?.message || 'Oyun eklenemedi.', 'Hata');
@@ -297,7 +347,7 @@ const App: React.FC = () => {
       if (exists) {
         addToast('success', 'Oyun dosyası doğrulandı.', 'Dosya Mevcut');
       } else {
-        addToast('warning', 'Oyun dosyası diskte bulunamadı.', 'Dosya Kayıp');
+        addToast('warning', 'Oyun dosyası diskte bulunamadı.', 'Dosya Eksik');
       }
     } catch (err: unknown) {
       const errObj = err as Error;
@@ -319,7 +369,7 @@ const App: React.FC = () => {
               prev ? { ...prev, coverPath: newCoverPath } : null
             );
           }
-          addToast('success', 'Kapak görseli güncellendi.', 'Başarılı');
+          addToast('success', 'Kapak görseli güncellendi.', 'Güncellendi');
         }
       }
     } catch (err: unknown) {
@@ -382,7 +432,7 @@ const App: React.FC = () => {
     try {
       const res = await window.gameHub.cleanRamComplete();
       if (res.success) {
-        addToast('success', res.message, '⚡ RAM Temizlendi');
+        addToast('success', res.message, 'RAM Temizlendi');
       } else {
         addToast('warning', res.message, 'Bilgi');
       }
@@ -394,11 +444,49 @@ const App: React.FC = () => {
     }
   };
 
+  // Sidebar Counts
+  const counts = useMemo<LibraryCounts>(() => {
+    const platforms: Record<GamePlatform, number> = {
+      steam: 0,
+      epic: 0,
+      gog: 0,
+      xbox: 0,
+      local: 0,
+    };
+    let installed = 0;
+    let favorites = 0;
+    let recent = 0;
+
+    for (const g of games) {
+      if (g.isAvailable !== false) installed++;
+      if (g.favorite) favorites++;
+      if (g.lastPlayed !== null) recent++;
+      platforms[detectGamePlatform(g)]++;
+    }
+
+    return {
+      all: games.length,
+      installed,
+      favorites,
+      recent,
+      platforms,
+    };
+  }, [games]);
+
   // Filtered and Sorted games list
   const filteredGames = useMemo(() => {
+    const effectiveSort: SortOption =
+      activeFilter === 'recent' && sortBy === 'dateAdded' ? 'lastPlayed' : sortBy;
+
     return games
       .filter((g) => {
+        if (activeFilter === 'installed' && g.isAvailable === false) return false;
         if (activeFilter === 'favorites' && !g.favorite) return false;
+        if (activeFilter === 'recent' && g.lastPlayed === null) return false;
+        if (activeFilter.startsWith('platform:')) {
+          const targetPlatform = activeFilter.slice('platform:'.length) as GamePlatform;
+          if (detectGamePlatform(g) !== targetPlatform) return false;
+        }
 
         if (searchQuery.trim()) {
           const q = searchQuery.toLowerCase().trim();
@@ -414,62 +502,51 @@ const App: React.FC = () => {
         return true;
       })
       .sort((a, b) => {
-        if (sortBy === 'name') {
+        if (effectiveSort === 'name') {
           return a.name.localeCompare(b.name, 'tr-TR');
         }
-        if (sortBy === 'dateAdded') {
+        if (effectiveSort === 'dateAdded') {
           return new Date(b.dateAdded).getTime() - new Date(a.dateAdded).getTime();
         }
-        if (sortBy === 'lastPlayed') {
+        if (effectiveSort === 'lastPlayed') {
           const timeA = a.lastPlayed ? new Date(a.lastPlayed).getTime() : 0;
           const timeB = b.lastPlayed ? new Date(b.lastPlayed).getTime() : 0;
           return timeB - timeA;
         }
-        if (sortBy === 'playTime') {
+        if (effectiveSort === 'playTime') {
           return b.playTime - a.playTime;
         }
         return 0;
       });
   }, [games, activeFilter, searchQuery, sortBy]);
 
-  const favoriteGamesCount = useMemo(() => games.filter((g) => g.favorite).length, [games]);
-
   return (
-    <div className="flex flex-col h-screen w-full bg-[#0c0e14] text-slate-100 select-none overflow-hidden">
-      {/* Top Navigation */}
-      <div className="shrink-0 z-30">
-        <Navbar
+    <div className="flex h-screen w-full bg-[var(--bg-canvas)] text-[var(--text-primary)] overflow-hidden">
+      {/* Fixed Left Sidebar */}
+      <Sidebar
+        activeFilter={activeFilter}
+        onFilterChange={setActiveFilter}
+        counts={counts}
+        onOpenAddModal={handleOpenAddModal}
+        onOpenSettings={handleOpenSettings}
+      />
+
+      {/* Right Main Workspace */}
+      <div className="flex-1 min-w-0 flex flex-col bg-[var(--bg-canvas)]">
+        <Toolbar
+          title={getFilterTitle(activeFilter)}
+          visibleCount={filteredGames.length}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
-          activeFilter={activeFilter}
-          onFilterChange={setActiveFilter}
           sortBy={sortBy}
           onSortChange={setSortBy}
-          totalGames={games.length}
-          favoriteGamesCount={favoriteGamesCount}
+          viewMode={viewMode}
+          onViewModeChange={handleViewModeChange}
           onOpenAddModal={handleOpenAddModal}
-          onOpenSettings={handleOpenSettings}
         />
-      </div>
 
-      {/* Main Content Area */}
-      <main className="flex-1 min-h-0 flex flex-col overflow-y-auto overflow-x-hidden">
-        {activeFilter === 'system' ? (
-          <ErrorBoundary fallbackTitle="Sistem Monitörü Yüklenemedi">
-            <React.Suspense fallback={<div className="flex-1 flex items-center justify-center text-slate-500">Yükleniyor...</div>}>
-              <SystemDashboard onNotify={(msg) => addToast('success', msg, '⚡ Sistem & RAM')} />
-            </React.Suspense>
-          </ErrorBoundary>
-        ) : (
-          <>
-            {!searchQuery && activeFilter === 'all' && (
-              <RecentGames
-                games={games}
-                onLaunch={handleLaunchGame}
-                onSelect={handleSelectGame}
-              />
-            )}
-
+        <main className="flex-1 min-h-0 flex flex-col overflow-y-auto overflow-x-hidden">
+          {viewMode === 'grid' ? (
             <GameGrid
               games={filteredGames}
               totalLibraryCount={games.length}
@@ -480,11 +557,24 @@ const App: React.FC = () => {
               onOpenAddModal={handleOpenAddModal}
               onResetFilters={handleResetFilters}
             />
-          </>
-        )}
-      </main>
+          ) : (
+            <GameList
+              games={filteredGames}
+              totalLibraryCount={games.length}
+              sortBy={sortBy}
+              onSortChange={setSortBy}
+              onLaunch={handleLaunchGame}
+              onSelect={handleSelectGame}
+              onToggleFavorite={handleToggleFavorite}
+              onContextMenu={handleContextMenu}
+              onOpenAddModal={handleOpenAddModal}
+              onResetFilters={handleResetFilters}
+            />
+          )}
+        </main>
+      </div>
 
-      {/* Lazy-loaded Modals wrapped in Suspense (deferred from startup bundle) */}
+      {/* Lazy-loaded Native <dialog> Modals */}
       <React.Suspense fallback={null}>
         {isAddModalOpen && (
           <AddGameModal
@@ -535,7 +625,7 @@ const App: React.FC = () => {
         )}
       </React.Suspense>
 
-      {/* Custom Context Menu */}
+      {/* Context Menu */}
       <ContextMenu
         game={contextMenu.game}
         x={contextMenu.x}
