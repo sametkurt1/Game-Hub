@@ -1,20 +1,18 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { Settings } from 'lucide-react';
 import {
   Game,
   AppSettings,
   SortOption,
   FilterOption,
   GameMetadata,
-  GamePlatform,
   ViewMode,
 } from '../types/game';
-import { Sidebar, LibraryCounts } from './components/Sidebar';
 import { Toolbar } from './components/Toolbar';
 import { GameGrid } from './components/GameGrid';
 import { GameList } from './components/GameList';
 import { ContextMenu } from './components/ContextMenu';
 import { ToastContainer, ToastMessage } from './components/Toast';
-import { detectGamePlatform, PLATFORM_LABELS } from './utils/formatters';
 
 // Lazy-loaded modals (deferred from critical startup path)
 const AddGameModal = React.lazy(() =>
@@ -40,26 +38,6 @@ function getInitialViewMode(): ViewMode {
     // ignore storage errors
   }
   return 'grid';
-}
-
-function getFilterTitle(filter: FilterOption): string {
-  switch (filter) {
-    case 'all':
-      return 'Tüm Oyunlar';
-    case 'installed':
-      return 'Yüklü';
-    case 'favorites':
-      return 'Favoriler';
-    case 'recent':
-      return 'Son Oynananlar';
-    default: {
-      if (filter.startsWith('platform:')) {
-        const key = filter.slice('platform:'.length) as GamePlatform;
-        return PLATFORM_LABELS[key] || 'Kaynak';
-      }
-      return 'Kütüphane';
-    }
-  }
 }
 
 const App: React.FC = () => {
@@ -444,49 +422,13 @@ const App: React.FC = () => {
     }
   };
 
-  // Sidebar Counts
-  const counts = useMemo<LibraryCounts>(() => {
-    const platforms: Record<GamePlatform, number> = {
-      steam: 0,
-      epic: 0,
-      gog: 0,
-      xbox: 0,
-      local: 0,
-    };
-    let installed = 0;
-    let favorites = 0;
-    let recent = 0;
-
-    for (const g of games) {
-      if (g.isAvailable !== false) installed++;
-      if (g.favorite) favorites++;
-      if (g.lastPlayed !== null) recent++;
-      platforms[detectGamePlatform(g)]++;
-    }
-
-    return {
-      all: games.length,
-      installed,
-      favorites,
-      recent,
-      platforms,
-    };
-  }, [games]);
+  const favoriteCount = useMemo(() => games.filter((g) => g.favorite).length, [games]);
 
   // Filtered and Sorted games list
   const filteredGames = useMemo(() => {
-    const effectiveSort: SortOption =
-      activeFilter === 'recent' && sortBy === 'dateAdded' ? 'lastPlayed' : sortBy;
-
     return games
       .filter((g) => {
-        if (activeFilter === 'installed' && g.isAvailable === false) return false;
         if (activeFilter === 'favorites' && !g.favorite) return false;
-        if (activeFilter === 'recent' && g.lastPlayed === null) return false;
-        if (activeFilter.startsWith('platform:')) {
-          const targetPlatform = activeFilter.slice('platform:'.length) as GamePlatform;
-          if (detectGamePlatform(g) !== targetPlatform) return false;
-        }
 
         if (searchQuery.trim()) {
           const q = searchQuery.toLowerCase().trim();
@@ -502,18 +444,18 @@ const App: React.FC = () => {
         return true;
       })
       .sort((a, b) => {
-        if (effectiveSort === 'name') {
+        if (sortBy === 'name') {
           return a.name.localeCompare(b.name, 'tr-TR');
         }
-        if (effectiveSort === 'dateAdded') {
+        if (sortBy === 'dateAdded') {
           return new Date(b.dateAdded).getTime() - new Date(a.dateAdded).getTime();
         }
-        if (effectiveSort === 'lastPlayed') {
+        if (sortBy === 'lastPlayed') {
           const timeA = a.lastPlayed ? new Date(a.lastPlayed).getTime() : 0;
           const timeB = b.lastPlayed ? new Date(b.lastPlayed).getTime() : 0;
           return timeB - timeA;
         }
-        if (effectiveSort === 'playTime') {
+        if (sortBy === 'playTime') {
           return b.playTime - a.playTime;
         }
         return 0;
@@ -521,58 +463,60 @@ const App: React.FC = () => {
   }, [games, activeFilter, searchQuery, sortBy]);
 
   return (
-    <div className="flex h-screen w-full bg-[var(--bg-canvas)] text-[var(--text-primary)] overflow-hidden">
-      {/* Fixed Left Sidebar */}
-      <Sidebar
+    <div className="flex flex-col h-screen w-full bg-[var(--bg-canvas)] text-[var(--text-primary)] overflow-hidden">
+      <Toolbar
+        totalCount={games.length}
+        favoriteCount={favoriteCount}
         activeFilter={activeFilter}
         onFilterChange={setActiveFilter}
-        counts={counts}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        sortBy={sortBy}
+        onSortChange={setSortBy}
+        viewMode={viewMode}
+        onViewModeChange={handleViewModeChange}
         onOpenAddModal={handleOpenAddModal}
-        onOpenSettings={handleOpenSettings}
       />
 
-      {/* Right Main Workspace */}
-      <div className="flex-1 min-w-0 flex flex-col bg-[var(--bg-canvas)]">
-        <Toolbar
-          title={getFilterTitle(activeFilter)}
-          visibleCount={filteredGames.length}
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          sortBy={sortBy}
-          onSortChange={setSortBy}
-          viewMode={viewMode}
-          onViewModeChange={handleViewModeChange}
-          onOpenAddModal={handleOpenAddModal}
-        />
+      <main className="flex-1 min-h-0 flex flex-col overflow-y-auto overflow-x-hidden">
+        {viewMode === 'grid' ? (
+          <GameGrid
+            games={filteredGames}
+            totalLibraryCount={games.length}
+            onLaunch={handleLaunchGame}
+            onSelect={handleSelectGame}
+            onToggleFavorite={handleToggleFavorite}
+            onContextMenu={handleContextMenu}
+            onOpenAddModal={handleOpenAddModal}
+            onResetFilters={handleResetFilters}
+          />
+        ) : (
+          <GameList
+            games={filteredGames}
+            totalLibraryCount={games.length}
+            sortBy={sortBy}
+            onSortChange={setSortBy}
+            onLaunch={handleLaunchGame}
+            onSelect={handleSelectGame}
+            onToggleFavorite={handleToggleFavorite}
+            onContextMenu={handleContextMenu}
+            onOpenAddModal={handleOpenAddModal}
+            onResetFilters={handleResetFilters}
+          />
+        )}
+      </main>
 
-        <main className="flex-1 min-h-0 flex flex-col overflow-y-auto overflow-x-hidden">
-          {viewMode === 'grid' ? (
-            <GameGrid
-              games={filteredGames}
-              totalLibraryCount={games.length}
-              onLaunch={handleLaunchGame}
-              onSelect={handleSelectGame}
-              onToggleFavorite={handleToggleFavorite}
-              onContextMenu={handleContextMenu}
-              onOpenAddModal={handleOpenAddModal}
-              onResetFilters={handleResetFilters}
-            />
-          ) : (
-            <GameList
-              games={filteredGames}
-              totalLibraryCount={games.length}
-              sortBy={sortBy}
-              onSortChange={setSortBy}
-              onLaunch={handleLaunchGame}
-              onSelect={handleSelectGame}
-              onToggleFavorite={handleToggleFavorite}
-              onContextMenu={handleContextMenu}
-              onOpenAddModal={handleOpenAddModal}
-              onResetFilters={handleResetFilters}
-            />
-          )}
-        </main>
-      </div>
+      {/* Standalone Bottom-Left Settings Button */}
+      <button
+        type="button"
+        onClick={handleOpenSettings}
+        title="Ayarlar"
+        aria-label="Ayarlar"
+        className="fixed bottom-3.5 left-3.5 z-30 h-8 px-2.5 rounded-[6px] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-1.5 transition-colors cursor-pointer select-none"
+      >
+        <Settings className="w-3.5 h-3.5" />
+        <span>Ayarlar</span>
+      </button>
 
       {/* Lazy-loaded Native <dialog> Modals */}
       <React.Suspense fallback={null}>

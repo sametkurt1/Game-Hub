@@ -6,12 +6,16 @@ import {
   LayoutGrid,
   List,
   Plus,
+  Gamepad2,
+  Star,
 } from 'lucide-react';
-import { SortOption, ViewMode } from '../../types/game';
+import { FilterOption, SortOption, ViewMode } from '../../types/game';
 
 interface ToolbarProps {
-  title: string;
-  visibleCount: number;
+  totalCount: number;
+  favoriteCount: number;
+  activeFilter: FilterOption;
+  onFilterChange: (filter: FilterOption) => void;
   searchQuery: string;
   onSearchChange: (query: string) => void;
   sortBy: SortOption;
@@ -22,8 +26,10 @@ interface ToolbarProps {
 }
 
 export const Toolbar = React.memo<ToolbarProps>(({
-  title,
-  visibleCount,
+  totalCount,
+  favoriteCount,
+  activeFilter,
+  onFilterChange,
   searchQuery,
   onSearchChange,
   sortBy,
@@ -37,7 +43,6 @@ export const Toolbar = React.memo<ToolbarProps>(({
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'k' || e.key.toLowerCase() === 'f')) {
-        // Do not hijack shortcuts when a modal dialog is open
         if (document.querySelector('dialog[open]')) return;
         e.preventDefault();
         searchInputRef.current?.focus();
@@ -51,17 +56,62 @@ export const Toolbar = React.memo<ToolbarProps>(({
 
   return (
     <header className="h-[var(--toolbar-height)] shrink-0 px-4 bg-[var(--bg-canvas)] border-b border-[var(--border-hairline)] flex items-center justify-between gap-3 select-none">
-      {/* Active View Title & Count */}
-      <div className="flex items-center gap-2 min-w-0">
-        <h1 className="text-[13px] font-semibold text-[var(--text-primary)] truncate">
-          {title}
-        </h1>
-        <span className="text-[12px] text-[var(--text-muted)] tabular-nums shrink-0">
-          {visibleCount}
-        </span>
+      {/* Left: App Brand + Minimal Filter Switch */}
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center gap-2 shrink-0">
+          <Gamepad2 className="w-4 h-4 text-[var(--text-primary)]" />
+          <span className="text-[13px] font-semibold tracking-tight text-[var(--text-primary)]">
+            Game Hub
+          </span>
+        </div>
+
+        <span aria-hidden="true" className="h-3.5 w-px bg-[var(--border-hairline)] shrink-0" />
+
+        <div
+          role="group"
+          aria-label="Kütüphane filtresi"
+          className="h-7 p-0.5 bg-[var(--bg-surface)] border border-[var(--border-hairline)] rounded-[6px] flex items-center"
+        >
+          <button
+            type="button"
+            onClick={() => onFilterChange('all')}
+            aria-pressed={activeFilter === 'all'}
+            className={`h-full px-2.5 rounded-[4px] text-[12px] flex items-center gap-1.5 transition-colors cursor-pointer ${
+              activeFilter === 'all'
+                ? 'bg-[var(--accent-subtle)] text-[var(--text-primary)] font-medium'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <span>Tümü</span>
+            <span className="text-[11px] text-[var(--text-muted)] tabular-nums">{totalCount}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onFilterChange('favorites')}
+            aria-pressed={activeFilter === 'favorites'}
+            className={`h-full px-2.5 rounded-[4px] text-[12px] flex items-center gap-1.5 transition-colors cursor-pointer ${
+              activeFilter === 'favorites'
+                ? 'bg-[var(--accent-subtle)] text-[var(--text-primary)] font-medium'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <Star
+              className={`w-3 h-3 ${
+                activeFilter === 'favorites'
+                  ? 'text-[var(--accent-hover)] fill-[var(--accent-hover)]'
+                  : 'text-[var(--text-muted)]'
+              }`}
+            />
+            <span>Favoriler</span>
+            <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
+              {favoriteCount}
+            </span>
+          </button>
+        </div>
       </div>
 
-      {/* Search, Sort, View Switcher, Add */}
+      {/* Right: Search, Sort, View Switcher, Add */}
       <div className="flex items-center gap-2">
         {/* Search Box (Ctrl+K / Ctrl+F) */}
         <div className="relative flex items-center w-56 sm:w-64">

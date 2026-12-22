@@ -33,12 +33,7 @@ export interface AppSettings {
 export type SortOption = 'dateAdded' | 'name' | 'lastPlayed' | 'playTime';
 export type GamePlatform = 'steam' | 'epic' | 'gog' | 'xbox' | 'local';
 export type ViewMode = 'grid' | 'list';
-export type FilterOption =
-  | 'all'
-  | 'installed'
-  | 'favorites'
-  | 'recent'
-  | `platform:${GamePlatform}`;
+export type FilterOption = 'all' | 'favorites';
 
 export interface ExeCandidate {
   filePath: string;

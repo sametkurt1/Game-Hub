@@ -68,7 +68,7 @@ export const GameGrid = React.memo<GameGridProps>(({
   }
 
   return (
-    <div className="p-4 pb-10">
+    <div className="p-4 pb-16">
       <div className="grid grid-cols-[repeat(auto-fill,minmax(152px,1fr))] gap-x-4 gap-y-5">
         {games.map((game, index) => (
           <GameCard

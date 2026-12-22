@@ -230,7 +230,7 @@ export const GameList = React.memo<GameListProps>(({
   }
 
   return (
-    <div className="w-full pb-8">
+    <div className="w-full pb-16">
       <table className="w-full border-collapse text-left">
         <thead className="sticky top-0 z-10 bg-[var(--bg-canvas)] border-b border-[var(--border-hairline)]">
           <tr className="h-8 text-[11px] font-medium uppercase tracking-[0.04em] text-[var(--text-muted)] select-none">
